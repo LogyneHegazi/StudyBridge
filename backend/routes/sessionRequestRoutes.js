@@ -6,17 +6,17 @@ const protect = require('../middleware/auth');
 const {
     getAvailableListings,
     createSessionRequest,
-    getMySessions
+    getMySessions,
+    rescheduleSessionRequest,
+    cancelSessionRequest
 } = require('../controllers/sessionRequestController');
 
-// Browse all available tutoring listings
 router.get('/listings', protect, getAvailableListings);
-
-// Request a tutoring session
 router.post('/', protect, createSessionRequest);
-
-// View the logged-in student's sessions
 router.get('/my-sessions', protect, getMySessions);
 
-module.exports = router;
+// Use Case 5 routes
+router.patch('/:id/reschedule', protect, rescheduleSessionRequest);
+router.patch('/:id/cancel', protect, cancelSessionRequest);
 
+module.exports = router;
