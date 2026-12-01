@@ -1,6 +1,11 @@
 const express = require('express');
 const router = express.Router();
 
+const {
+    getIncomingRequests,
+    updateRequestStatus
+} = require('../controllers/tutorRequestController');
+
 const protect = require('../middleware/auth');
 
 const {
@@ -17,6 +22,12 @@ router.post('/', protect, createSessionRequest);
 
 // View the logged-in student's sessions
 router.get('/my-sessions', protect, getMySessions);
+
+// UC4: View incoming tutoring requests
+router.get('/incoming', protect, getIncomingRequests);
+
+// UC4: Update request status
+router.patch('/:id/status', protect, updateRequestStatus);
 
 module.exports = router;
 
