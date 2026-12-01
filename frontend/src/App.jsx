@@ -21,6 +21,8 @@ import MySessions from './pages/MySessions';
 
 import './App.css';
 
+import IncomingRequests from './pages/IncomingRequests';
+
 function App() {
     const [user, setUser] = useState(
         JSON.parse(localStorage.getItem('user'))
@@ -117,6 +119,16 @@ function App() {
                         </ProtectedRoute>
                     }
                 />
+
+                <Route
+                path="/incoming-requests"
+                    element={
+                        <ProtectedRoute user={user}>
+                            <IncomingRequests />
+                        </ProtectedRoute>
+                    }
+                />
+
             </Routes>
         </BrowserRouter>
     );
