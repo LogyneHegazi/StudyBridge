@@ -14,9 +14,13 @@ function Header({ user, onLogout }) {
         Study Bridge
       </Link>
 
-      <nav style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+      <nav style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 15px' }}>
         {user ? (
           <>
+            <Link to="/browse-listings">Browse Listings</Link>
+
+            <Link to="/my-sessions">My Sessions</Link>
+
             <Link to="/create-listing">Create Listing</Link>
 
             <Link to="/my-listings">My Listings</Link>

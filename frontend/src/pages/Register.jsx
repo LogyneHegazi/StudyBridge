@@ -38,7 +38,7 @@ function Register({ onLogin }) {
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <input type="text" placeholder="Full name" value={name} onChange={(e) => setName(e.target.value)} required style={{ padding: '10px' }} />
         <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required style={{ padding: '10px' }} />
-        <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required style={{ padding: '10px' }} />
+        <input type="password" placeholder="Password (at least 6 characters)" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} style={{ padding: '10px' }} />
         {error && <p style={{ color: 'red', margin: 0 }}>{error}</p>}
         <button type="submit" style={{ padding: '10px' }}>Register</button>
       </form>

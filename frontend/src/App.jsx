@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 
 import Header from './components/Header';
@@ -39,6 +39,27 @@ function App() {
         localStorage.removeItem('user');
         setUser(null);
     };
+
+    // When the app opens, ask the backend if the saved token is still valid.
+    // If the token expired (401), log the user out so they can log in again.
+    useEffect(() => {
+        const token = localStorage.getItem('token');
+        if (!token) {
+            return;
+        }
+
+        fetch('http://localhost:3000/api/auth/me', {
+            headers: { Authorization: `Bearer ${token}` }
+        })
+            .then((res) => {
+                if (res.status === 401) {
+                    handleLogout();
+                }
+            })
+            .catch(() => {
+                // Server not reachable: keep the user logged in for now
+            });
+    }, []);
 
     return (
         <BrowserRouter>
