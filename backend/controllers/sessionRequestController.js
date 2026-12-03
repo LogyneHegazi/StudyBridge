@@ -63,6 +63,13 @@ const createSessionRequest = async (req, res) => {
                 message: 'Selected time slot not found.'
             });
         }
+        // Prevent requesting a session in the past
+if (new Date(selectedSlot.startsAt) <= new Date()) {
+    return res.status(400).json({
+        message: 'You cannot request a session in the past.'
+    });
+}
+
 
         // Check whether the slot is already booked
         const existingRequest = await SessionRequest.findOne({
