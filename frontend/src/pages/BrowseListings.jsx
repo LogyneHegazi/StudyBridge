@@ -134,7 +134,9 @@ function BrowseListings() {
 
             <h3>Available Time Slots</h3>
 
-            {listing.availableSlots?.length > 0 ? (
+            {listing.availableSlots?.filter(
+              (slot) => new Date(slot.startsAt) > new Date()
+            ).length > 0 ? (
               <select
                 value={selectedSlots[listing._id] || ''}
                 onChange={(e) =>
@@ -146,13 +148,15 @@ function BrowseListings() {
               >
                 <option value="">Choose a time slot</option>
 
-                {listing.availableSlots.map((slot) => (
-                  <option key={slot._id} value={slot._id}>
-                    {new Date(slot.startsAt).toLocaleString()}
-                    {' - '}
-                    {new Date(slot.endsAt).toLocaleTimeString()}
-                  </option>
-                ))}
+                {listing.availableSlots
+                  .filter((slot) => new Date(slot.startsAt) > new Date())
+                  .map((slot) => (
+                    <option key={slot._id} value={slot._id}>
+                      {new Date(slot.startsAt).toLocaleString()}
+                      {' - '}
+                      {new Date(slot.endsAt).toLocaleTimeString()}
+                    </option>
+                  ))}
               </select>
             ) : (
               <p>No available time slots.</p>
@@ -176,7 +180,9 @@ function BrowseListings() {
             <button
               onClick={() => handleRequest(listing._id)}
               disabled={
-                !listing.availableSlots?.length ||
+                !listing.availableSlots?.some(
+                  (slot) => new Date(slot.startsAt) > new Date()
+                ) ||
                 submitting[listing._id]
               }
             >
