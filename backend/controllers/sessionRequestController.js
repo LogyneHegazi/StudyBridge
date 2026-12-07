@@ -1,6 +1,10 @@
 const mongoose = require('mongoose');
 const SessionRequest = require('../models/SessionRequest');
 const TutoringListing = require('../models/TutoringListing');
+const { eventTypes } = require('../models/Notification');
+const notificationService = require('../services/notificationService');
+const bookingProtection = require('../services/bookingProtection');
+const { BookingError, findExactSlotReservation, isValidInterval } = bookingProtection;
 
 // 1. Get all available tutoring listings
 const getAvailableListings = async (req, res) => {
@@ -20,51 +24,48 @@ const getAvailableListings = async (req, res) => {
 };
 
 // 2. Request a tutoring session
-const createSessionRequest = async (req, res) => {
+async function createSessionRequest(req, res) {
     try {
-        const { listingId, slotId, message } = req.body;
-
+        const { listingId, slotId, message } = req.body ?? {};
         if (!listingId || !slotId) {
-            return res.status(400).json({ message: 'Listing ID and time slot ID are required.' });
+            throw new BookingError(400, 'Listing ID and time slot ID are required.');
+        }
+        if (!mongoose.isObjectIdOrHexString(listingId) || !mongoose.isObjectIdOrHexString(slotId) ||
+            (message != null && typeof message !== 'string')) {
+            throw new BookingError(400, 'Invalid listing ID, time slot ID or message.');
         }
 
-        const listing = await TutoringListing.findOne({ _id: listingId, isActive: true });
-        if (!listing) {
-            return res.status(404).json({ message: 'Tutoring listing not found or inactive.' });
-        }
+        // This lookup only selects the guard. The authoritative reads follow the guard write.
+        const owner = await TutoringListing.findById(listingId).select('tutor').lean();
+        const sessionRequest = await bookingProtection.withTutorBookingTransaction(getTutorId(owner), async session => {
+            const listing = await loadListing(listingId, owner.tutor, session);
+            if (!listing.isActive) throw missingListing();
+            if (String(listing.tutor) === req.user.id) {
+                throw new BookingError(400, 'You cannot request your own tutoring session.');
+            }
 
-        if (listing.tutor.toString() === req.user.id) {
-            return res.status(400).json({ message: 'You cannot request your own tutoring session.' });
-        }
+            const slot = getAvailableSlot(listing, slotId);
+            if (slot.startsAt <= new Date()) {
+                throw new BookingError(400, 'You cannot request a session in the past.');
+            }
+            if (await findExactSlotReservation({ listingId, slotId }, session)) {
+                throw new BookingError(400, 'This time slot has already been requested.');
+            }
+            if (slot.startsAt <= new Date()) {
+                throw new BookingError(400, 'You cannot request a session in the past.');
+            }
 
-        const selectedSlot = listing.availableSlots.id(slotId);
-        if (!selectedSlot) {
-            return res.status(404).json({ message: 'Selected time slot not found.' });
-        }
-        // Prevent requesting a session in the past
-if (new Date(selectedSlot.startsAt) <= new Date()) {
-    return res.status(400).json({
-        message: 'You cannot request a session in the past.'
-    });
-}
-
-
-        const existingRequest = await SessionRequest.findOne({
-            listing: listingId,
-            slotId: slotId,
-            status: { $in: ['Pending', 'Accepted'] }
-        });
-
-        if (existingRequest) {
-            return res.status(400).json({ message: 'This time slot has already been requested.' });
-        }
-
-        const sessionRequest = await SessionRequest.create({
-            listing: listingId,
-            student: req.user.id,
-            slotId: slotId,
-            scheduledAt: selectedSlot.startsAt,
-            message: message?.trim() || ''
+            const booking = new SessionRequest({
+                listing: listing._id,
+                student: req.user.id,
+                slotId: slot._id,
+                scheduledAt: slot.startsAt,
+                scheduledEndAt: slot.endsAt,
+                message: message?.trim() || ''
+            });
+            await booking.save({ session });
+            await notificationService.notifyBookingEvent({ requestId: booking._id, type: eventTypes.REQUESTED }, session);
+            return booking;
         });
 
         res.status(201).json({
@@ -72,10 +73,9 @@ if (new Date(selectedSlot.startsAt) <= new Date()) {
             sessionRequest
         });
     } catch (error) {
-        console.error('Create session request error:', error);
-        res.status(500).json({ message: 'Server error while creating session request.' });
+        sendBookingError(res, error, 'Server error while creating session request.');
     }
-};
+}
 
 // 3. Get the logged-in student's session requests
 const getMySessions = async (req, res) => {
@@ -132,166 +132,154 @@ const getMySessions = async (req, res) => {
 };
 
 // 4. Reschedule a tutoring session (Use Case 5)
-const rescheduleSessionRequest = async (req, res) => {
+async function rescheduleSessionRequest(req, res) {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-            return res.status(400).json({ message: 'Invalid session request ID.' });
+        const newSlotId = req.body?.slotId;
+        if (!newSlotId) throw new BookingError(400, 'Please select a new time slot.');
+        if (!mongoose.isObjectIdOrHexString(newSlotId)) {
+            throw new BookingError(400, 'Invalid time slot ID.');
         }
 
-        const newSlotId = req.body.slotId;
-        if (!newSlotId) {
-            return res.status(400).json({ message: 'Please select a new time slot.' });
-        }
-
-        if (typeof newSlotId !== 'string' || !mongoose.Types.ObjectId.isValid(newSlotId)) {
-            return res.status(400).json({ message: 'Invalid time slot ID.' });
-        }
-
-        const sessionRequest = await SessionRequest.findById(req.params.id);
-        if (!sessionRequest) {
-            return res.status(404).json({ message: 'Session request not found.' });
-        }
-
-        if (sessionRequest.student.toString() !== req.user.id) {
-            return res.status(403).json({ message: 'Not authorized to reschedule this session.' });
-        }
-
-        if (!['Pending', 'Accepted'].includes(sessionRequest.status)) {
-            return res.status(400).json({
-                message: `Cannot reschedule a session with status "${sessionRequest.status}".`
+        const sessionRequest = await changeStudentBooking(req, 'reschedule', eventTypes.RESCHEDULED,
+            async (current, listing, session) => {
+                if (String(current.slotId) === newSlotId.toLowerCase()) {
+                    throw new BookingError(400, 'Please choose a different time slot than your current booking.');
+                }
+                if (!listing.isActive) throw missingListing();
+                const slot = getAvailableSlot(listing, newSlotId);
+                if (slot.startsAt <= new Date()) {
+                    throw new BookingError(400, 'Cannot reschedule to a past time slot.');
+                }
+                if (await findExactSlotReservation({
+                    listingId: listing._id, slotId: slot._id, excludeRequestId: current._id
+                }, session)) {
+                    throw new BookingError(400, 'This time slot has already been booked.');
+                }
+                return {
+                    slotId: slot._id, scheduledAt: slot.startsAt, scheduledEndAt: slot.endsAt, status: 'Pending'
+                };
             });
-        }
-
-        const now = new Date();
-        if (sessionRequest.scheduledAt <= now) {
-            return res.status(400).json({
-                message: 'Cannot reschedule a session that has already started or passed.'
-            });
-        }
-
-        if (sessionRequest.slotId.toString() === newSlotId) {
-            return res.status(400).json({
-                message: 'Please choose a different time slot than your current booking.'
-            });
-        }
-
-        const listing = await TutoringListing.findOne({
-            _id: sessionRequest.listing,
-            isActive: true
-        });
-        if (!listing) {
-            return res.status(404).json({ message: 'Tutoring listing not found or inactive.' });
-        }
-
-        const newSlot = listing.availableSlots.id(newSlotId);
-        if (!newSlot) {
-            return res.status(404).json({ message: 'Selected time slot not found.' });
-        }
-
-        if (newSlot.startsAt <= now) {
-            return res.status(400).json({
-                message: 'Cannot reschedule to a past time slot.'
-            });
-        }
-
-        const conflictingRequest = await SessionRequest.findOne({
-            _id: { $ne: sessionRequest._id },
-            listing: listing._id,
-            slotId: newSlot._id,
-            status: { $in: ['Pending', 'Accepted', 'Completed'] }
-        });
-
-        if (conflictingRequest) {
-            return res.status(400).json({ message: 'This time slot has already been booked.' });
-        }
-
-        const updatedSession = await SessionRequest.findOneAndUpdate(
-            {
-                _id: sessionRequest._id,
-                student: req.user.id,
-                status: sessionRequest.status,
-                slotId: sessionRequest.slotId
-            },
-            {
-                slotId: newSlot._id,
-                scheduledAt: newSlot.startsAt,
-                status: 'Pending'
-            },
-            { new: true, runValidators: true }
-        );
-
-        if (!updatedSession) {
-            return res.status(409).json({
-                message: 'This session was modified concurrently. Please refresh and try again.'
-            });
-        }
 
         res.status(200).json({
             message: 'Session rescheduled successfully! Status reset to Pending.',
-            sessionRequest: updatedSession
+            sessionRequest
         });
     } catch (error) {
-        console.error('Reschedule session error:', error);
-        res.status(500).json({ message: 'Server error while rescheduling session.' });
+        sendBookingError(res, error, 'Server error while rescheduling session.');
     }
-};
+}
 
 // 5. Cancel a tutoring session (Use Case 5)
-const cancelSessionRequest = async (req, res) => {
+async function cancelSessionRequest(req, res) {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-            return res.status(400).json({ message: 'Invalid session request ID.' });
-        }
-
-        const sessionRequest = await SessionRequest.findById(req.params.id);
-        if (!sessionRequest) {
-            return res.status(404).json({ message: 'Session request not found.' });
-        }
-
-        if (sessionRequest.student.toString() !== req.user.id) {
-            return res.status(403).json({ message: 'Not authorized to cancel this session.' });
-        }
-
-        if (!['Pending', 'Accepted'].includes(sessionRequest.status)) {
-            return res.status(400).json({
-                message: `Cannot cancel a session with status "${sessionRequest.status}".`
-            });
-        }
-
-        if (sessionRequest.scheduledAt <= new Date()) {
-            return res.status(400).json({
-                message: 'Cannot cancel a session that has already started or passed.'
-            });
-        }
-
-        const updatedSession = await SessionRequest.findOneAndUpdate(
-            {
-                _id: sessionRequest._id,
-                student: req.user.id,
-                status: sessionRequest.status,
-                slotId: sessionRequest.slotId
-            },
-            {
-                status: 'Cancelled'
-            },
-            { new: true, runValidators: true }
-        );
-
-        if (!updatedSession) {
-            return res.status(409).json({
-                message: 'This session was modified concurrently. Please refresh and try again.'
-            });
-        }
-
-        res.status(200).json({
-            message: 'Session cancelled successfully.',
-            sessionRequest: updatedSession
-        });
+        const sessionRequest = await changeStudentBooking(req, 'cancel', eventTypes.CANCELLED,
+            () => ({ status: 'Cancelled' }));
+        res.status(200).json({ message: 'Session cancelled successfully.', sessionRequest });
     } catch (error) {
-        console.error('Cancel session error:', error);
-        res.status(500).json({ message: 'Server error while cancelling session.' });
+        sendBookingError(res, error, 'Server error while cancelling session.');
     }
-};
+}
+
+async function changeStudentBooking(req, action, type, getChanges) {
+    const { id } = req.params;
+    const studentId = req.user.id;
+    if (!mongoose.isObjectIdOrHexString(id)) throw new BookingError(400, 'Invalid session request ID.');
+
+    // Remember the revision this operation first saw. A retry must not act on a newer booking.
+    const expected = await SessionRequest.findById(id).lean();
+    assertStudentOwner(expected, studentId, action);
+    const owner = await TutoringListing.findById(expected.listing).select('tutor').lean();
+    const orphanCancellation = !owner && type === eventTypes.CANCELLED;
+
+    const applyChange = async session => {
+        const current = await SessionRequest.findById(id).session(session).lean();
+        assertStudentOwner(current, studentId, action);
+        if (current.__v !== expected.__v || current.status !== expected.status ||
+            String(current.slotId) !== String(expected.slotId) || String(current.listing) !== String(expected.listing)) {
+            throw changedBooking();
+        }
+        if (!['Pending', 'Accepted'].includes(current.status)) {
+            throw new BookingError(400, `Cannot ${action} a session with status "${current.status}".`);
+        }
+        if (current.scheduledAt <= new Date()) {
+            throw new BookingError(400, `Cannot ${action} a session that has already started or passed.`);
+        }
+        let listing;
+        if (orphanCancellation) {
+            // Legacy requests can outlive a deleted listing. Recheck inside the transaction.
+            if (await TutoringListing.findById(current.listing).session(session)) throw changedBooking();
+        } else {
+            listing = await loadListing(current.listing, owner.tutor, session);
+        }
+        const changes = await getChanges(current, listing, session);
+        if (current.scheduledAt <= new Date()) {
+            throw new BookingError(400, `Cannot ${action} a session that has already started or passed.`);
+        }
+        if (changes.scheduledAt && changes.scheduledAt <= new Date()) {
+            throw new BookingError(400, 'Cannot reschedule to a past time slot.');
+        }
+
+        const updated = await SessionRequest.findOneAndUpdate({
+            _id: current._id, student: studentId, listing: current.listing,
+            status: current.status, slotId: current.slotId,
+            __v: current.__v ?? { $exists: false }
+        }, {
+            $set: changes, $inc: { __v: 1 }
+        }, { returnDocument: 'after', runValidators: true, session });
+
+        if (!updated) throw changedBooking();
+        if (!orphanCancellation) {
+            await notificationService.notifyBookingEvent({ requestId: updated._id, type }, session);
+        }
+        return updated;
+    };
+    return orphanCancellation
+        ? bookingProtection.withBookingTransaction(applyChange)
+        : bookingProtection.withTutorBookingTransaction(getTutorId(owner), applyChange);
+}
+
+function assertStudentOwner(booking, studentId, action) {
+    if (!booking) throw new BookingError(404, 'Session request not found.');
+    if (String(booking.student) !== studentId) {
+        throw new BookingError(403, `Not authorized to ${action} this session.`);
+    }
+}
+
+async function loadListing(id, tutor, session) {
+    const listing = await TutoringListing.findById(id).session(session);
+    if (!listing) throw missingListing();
+    if (String(listing.tutor) !== String(tutor)) throw changedBooking();
+    return listing;
+}
+
+function getAvailableSlot(listing, slotId) {
+    const slot = listing.availableSlots.id(slotId);
+    if (!slot) throw new BookingError(404, 'Selected time slot not found.');
+    if (!isValidInterval(slot.startsAt, slot.endsAt)) {
+        throw new BookingError(409, 'The selected time slot has an invalid schedule.');
+    }
+    return slot;
+}
+
+function getTutorId(listing) {
+    if (!listing) throw missingListing();
+    return listing.tutor;
+}
+
+function missingListing() {
+    return new BookingError(404, 'Tutoring listing not found or inactive.');
+}
+
+function changedBooking() {
+    return new BookingError(409, 'This session was modified concurrently. Please refresh and try again.');
+}
+
+function sendBookingError(res, error, fallback) {
+    if (error instanceof BookingError) {
+        return res.status(error.status).json({ message: error.message });
+    }
+    return res.status(500).json({ message: fallback });
+}
 
 module.exports = {
     getAvailableListings,

@@ -24,6 +24,10 @@ const sessionRequestSchema = new mongoose.Schema({
     required: true
   },
 
+  scheduledEndAt: {
+    type: Date
+  },
+
   message: {
     type: String,
     default: ''

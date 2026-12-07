@@ -9,6 +9,8 @@ const authRoutes = require('./routes/authRoutes');
 const reviewRoutes = require('./routes/reviewRoutes');
 const tutoringListingRoutes = require('./routes/tutoringListingRoutes');
 const sessionRequestRoutes = require('./routes/sessionRequestRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
+const { Notification } = require('./models/Notification');
 const app = express(); 
 
 app.use(cors());
@@ -27,15 +29,27 @@ app.use('/api/reviews', reviewRoutes);
 app.use('/api/listings', tutoringListingRoutes);
 // Session request routes
 app.use('/api/session-requests', sessionRequestRoutes);
-const PORT = process.env.PORT || 3000;
-
-const startServer = async () => {
+app.use('/api/notifications', notificationRoutes);
+const startServer = async ({ port = process.env.PORT || 3000, host } = {}) => {
     await connectDB();
-
-    app.listen(PORT, () => {
-        console.log(`Backend running on http://localhost:${PORT}`);
+    await Notification.createIndexes();
+    return new Promise((resolve, reject) => {
+        const server = app.listen(port, host, () => {
+            server.removeListener('error', reject);
+            resolve(server);
+        });
+        server.once('error', reject);
     });
 };
 
-startServer();
+if (require.main === module) {
+    startServer()
+        .then(server => console.log(`Backend running on http://localhost:${server.address().port}`))
+        .catch(() => {
+            console.error('Failed to initialize or start the backend.');
+            process.exit(1);
+        });
+}
+
+module.exports = { startServer };
  
