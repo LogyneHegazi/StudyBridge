@@ -1,0 +1,102 @@
+.my-sessions {
+    max-width: 900px;
+    margin: 30px auto;
+    padding: 20px;
+    text-align: left;
+}
+
+.my-sessions .session-card {
+    border: 1px solid #aaa;
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 15px;
+    overflow-wrap: anywhere;
+}
+
+.my-sessions .request-status {
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-weight: bold;
+}
+
+.my-sessions .pending {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.my-sessions .accepted {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
+.my-sessions .rejected {
+    background: #fee2e2;
+    color: #b91c1c;
+}
+
+.my-sessions .completed {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.my-sessions .cancelled {
+    background: #e5e7eb;
+    color: #374151;
+}
+
+.my-sessions .session-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 15px;
+}
+
+.my-sessions .session-actions button {
+    padding: 8px 16px;
+    border: none;
+    border-radius: 6px;
+    color: white;
+    cursor: pointer;
+}
+
+.my-sessions .session-actions button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.my-sessions .reschedule-button {
+    background: #2563eb;
+}
+
+.my-sessions .confirm-button {
+    background: #15803d;
+}
+
+.my-sessions .cancel-button {
+    background: #dc2626;
+}
+
+.my-sessions .close-button {
+    background: #6b7280;
+}
+
+.my-sessions select {
+    padding: 8px 12px;
+    border-radius: 6px;
+}
+
+.my-sessions .session-error {
+    color: #dc2626;
+}
+
+.my-sessions .session-success {
+    color: #16a34a;
+}
+
+.my-sessions .session-note {
+    color: #6b7280;
+    font-size: 0.9rem;
+    margin-top: 8px;
+}

@@ -21,6 +21,8 @@ function Header({ user, onLogout }) {
 
             <Link to="/my-listings">My Listings</Link>
 
+            <Link to="/incoming-requests">Incoming Requests</Link>
+
             <Link to="/profile">Profile</Link>
 
             <Link to="/my-reviews">My Reviews</Link>
