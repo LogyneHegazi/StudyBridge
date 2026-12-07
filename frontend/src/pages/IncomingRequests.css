@@ -27,10 +27,32 @@
     font-weight: bold;
 }
 
-.incoming-requests select {
+.incoming-requests .request-toolbar,
+.incoming-requests .request-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.incoming-requests .request-toolbar {
+    justify-content: space-between;
+    margin-bottom: 20px;
+}
+
+.incoming-requests select,
+.incoming-requests .refresh-button {
     padding: 8px 14px;
     border-radius: 6px;
-    margin-bottom: 20px;
+}
+
+.incoming-requests .refresh-button {
+    cursor: pointer;
+}
+
+.incoming-requests .refresh-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
 }
 
 .incoming-requests .request-card {
@@ -111,4 +133,10 @@
 
 .incoming-requests .request-success {
     color: #16a34a;
+}
+
+.incoming-requests .request-warning {
+    margin: 12px 0 0;
+    border-left: 3px solid #92400e;
+    padding-left: 10px;
 }

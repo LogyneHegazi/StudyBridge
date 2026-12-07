@@ -1,7 +1,9 @@
 import { Link, useNavigate } from 'react-router-dom';
+import { useNotifications } from './notificationContext';
 
 function Header({ user, onLogout }) {
   const navigate = useNavigate();
+  const { unreadCount } = useNotifications();
 
   const handleLogout = () => {
     onLogout();
@@ -30,6 +32,15 @@ function Header({ user, onLogout }) {
             <Link to="/profile">Profile</Link>
 
             <Link to="/my-reviews">My Reviews</Link>
+
+            <Link
+              to="/notifications"
+              className="header-notifications"
+              aria-label={unreadCount === null ? 'Notifications' : `Notifications, ${unreadCount} unread`}
+            >
+              Notifications
+              {unreadCount !== null && <span className="header-notification-count" aria-hidden="true">{unreadCount}</span>}
+            </Link>
 
             <span>Hi, {user.name}</span>
 

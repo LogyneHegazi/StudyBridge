@@ -1,23 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { requestMySessions, sendBookingMutation } from '../services/bookingMutation';
 import './MySessions.css';
-
-async function requestMySessions() {
-  const token = localStorage.getItem('token');
-  const response = await fetch(
-    'http://localhost:3000/api/session-requests/my-sessions',
-    {
-      headers: { Authorization: `Bearer ${token}` }
-    }
-  );
-
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.message || 'Failed to load your sessions');
-  }
-
-  return data;
-}
 
 function MySessions() {
   const [sessions, setSessions] = useState([]);
@@ -30,6 +14,7 @@ function MySessions() {
   const [reschedulingId, setReschedulingId] = useState(null);
   const [selectedSlotId, setSelectedSlotId] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
 
   const refreshSessions = async () => {
     try {
@@ -37,8 +22,11 @@ function MySessions() {
       setSessions(data.sessions || []);
       setBookedSlotsByListing(data.bookedSlotsByListing || {});
       setNowMs(Date.now());
+      setNeedsRefresh(false);
+      return true;
     } catch (err) {
       setError(err.message);
+      return false;
     } finally {
       setLoading(false);
     }
@@ -81,6 +69,7 @@ function MySessions() {
   };
 
   const handleConfirmReschedule = async (sessionId) => {
+    if (actionLoading || needsRefresh) return;
     if (!selectedSlotId) {
       setError('Please select a new time slot before confirming.');
       return;
@@ -91,28 +80,16 @@ function MySessions() {
       setError('');
       setFeedback('');
 
-      const token = localStorage.getItem('token');
-      const response = await fetch(
-        `http://localhost:3000/api/session-requests/${sessionId}/reschedule`,
-        {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify({ slotId: selectedSlotId })
-        }
-      );
-
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.message || 'Failed to reschedule session');
-      }
+      const result = await sendBookingMutation(`/${sessionId}/reschedule`, 'PATCH', { slotId: selectedSlotId });
 
       setReschedulingId(null);
       setSelectedSlotId('');
-      setFeedback(data.message || 'Session rescheduled successfully!');
-      await refreshSessions();
+      if (result.uncertain) {
+        await reconcileUncertainBooking();
+      } else {
+        setFeedback(result.data.message || 'Session rescheduled successfully!');
+        await refreshConfirmedBooking();
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -121,6 +98,7 @@ function MySessions() {
   };
 
   const handleCancelSession = async (sessionId) => {
+    if (actionLoading || needsRefresh) return;
     if (!window.confirm('Are you sure you want to cancel this tutoring session?')) {
       return;
     }
@@ -130,33 +108,51 @@ function MySessions() {
       setError('');
       setFeedback('');
 
-      const token = localStorage.getItem('token');
-      const response = await fetch(
-        `http://localhost:3000/api/session-requests/${sessionId}/cancel`,
-        {
-          method: 'PATCH',
-          headers: { Authorization: `Bearer ${token}` }
-        }
-      );
-
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.message || 'Failed to cancel session');
-      }
+      const result = await sendBookingMutation(`/${sessionId}/cancel`, 'PATCH');
 
       if (reschedulingId === sessionId) {
         setReschedulingId(null);
         setSelectedSlotId('');
       }
 
-      setFeedback(data.message || 'Session cancelled.');
-      await refreshSessions();
+      if (result.uncertain) {
+        await reconcileUncertainBooking();
+      } else {
+        setFeedback(result.data.message || 'Session cancelled.');
+        await refreshConfirmedBooking();
+      }
     } catch (err) {
       setError(err.message);
     } finally {
       setActionLoading(false);
     }
   };
+
+  async function refreshConfirmedBooking() {
+    setNeedsRefresh(true);
+    const refreshed = await refreshSessions();
+    setError(refreshed
+      ? ''
+      : 'The booking update succeeded, but My Sessions could not be refreshed. Refresh My Sessions before making another booking change.');
+  }
+
+  async function reconcileUncertainBooking() {
+    setNeedsRefresh(true);
+    const refreshed = await refreshSessions();
+    setError(refreshed
+      ? 'The booking update could not be confirmed. My Sessions was refreshed. Review the current booking before trying again.'
+      : 'The booking update could not be confirmed. Refresh My Sessions successfully before trying another booking action.');
+  }
+
+  async function retrySessionRefresh() {
+    setActionLoading(true);
+    try {
+      if (feedback) await refreshConfirmedBooking();
+      else await reconcileUncertainBooking();
+    } finally {
+      setActionLoading(false);
+    }
+  }
 
   if (loading) return <p>Loading your sessions...</p>;
 
@@ -166,6 +162,9 @@ function MySessions() {
 
       {feedback && <p className="session-success">{feedback}</p>}
       {error && <p className="session-error">{error}</p>}
+      {needsRefresh && (
+        <button type="button" disabled={actionLoading} onClick={retrySessionRefresh}>Refresh My Sessions</button>
+      )}
 
       {sessions.length === 0 ? (
         <p>You haven't requested any tutoring sessions yet.</p>
@@ -242,7 +241,7 @@ function MySessions() {
                           <button
                             type="button"
                             className="confirm-button"
-                            disabled={actionLoading}
+                            disabled={actionLoading || needsRefresh}
                             onClick={() => handleConfirmReschedule(session._id)}
                           >
                             Confirm Reschedule
@@ -263,7 +262,7 @@ function MySessions() {
                       <button
                         type="button"
                         className="reschedule-button"
-                        disabled={actionLoading || !isListingActive}
+                        disabled={actionLoading || needsRefresh || !isListingActive}
                         title={
                           !isListingActive
                             ? 'This listing is inactive and cannot be rescheduled.'
@@ -276,7 +275,7 @@ function MySessions() {
                       <button
                         type="button"
                         className="cancel-button"
-                        disabled={actionLoading}
+                        disabled={actionLoading || needsRefresh}
                         onClick={() => handleCancelSession(session._id)}
                       >
                         Cancel Session

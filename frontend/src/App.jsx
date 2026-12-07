@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 
 import Header from './components/Header';
+import NotificationProvider from './components/NotificationProvider';
 import ProtectedRoute from './components/ProtectedRoute';
 
 import Home from './pages/Home';
@@ -18,15 +19,23 @@ import WriteReview from './pages/WriteReview';
 
 import BrowseListings from './pages/BrowseListings';
 import MySessions from './pages/MySessions';
+import Notifications from './pages/Notifications';
 
 import './App.css';
 
 import IncomingRequests from './pages/IncomingRequests';
 
+function readStoredUser() {
+    try {
+        return localStorage.getItem('token') ? JSON.parse(localStorage.getItem('user')) : null;
+    } catch {
+        return null;
+    }
+}
+
 function App() {
-    const [user, setUser] = useState(
-        JSON.parse(localStorage.getItem('user'))
-    );
+    const [user, setUser] = useState(readStoredUser);
+    const token = user ? localStorage.getItem('token') : null;
 
     const handleLogin = (userData, token) => {
         localStorage.setItem('token', token);
@@ -40,6 +49,16 @@ function App() {
         setUser(null);
     };
 
+    useEffect(() => {
+        function syncStoredUser(event) {
+            if (event.key === 'token' || event.key === 'user' || event.key === null) {
+                setUser(readStoredUser());
+            }
+        }
+        window.addEventListener('storage', syncStoredUser);
+        return () => window.removeEventListener('storage', syncStoredUser);
+    }, []);
+
     // When the app opens, ask the backend if the saved token is still valid.
     // If the token expired (401), log the user out so they can log in again.
     useEffect(() => {
@@ -52,7 +71,7 @@ function App() {
             headers: { Authorization: `Bearer ${token}` }
         })
             .then((res) => {
-                if (res.status === 401) {
+                if (res.status === 401 && localStorage.getItem('token') === token) {
                     handleLogout();
                 }
             })
@@ -61,7 +80,7 @@ function App() {
             });
     }, []);
 
-    return (
+    const app = (
         <BrowserRouter>
             <Header user={user} onLogout={handleLogout} />
 
@@ -133,6 +152,15 @@ function App() {
                 />
 
                 <Route
+                    path="/notifications"
+                    element={
+                        <ProtectedRoute user={user}>
+                            <Notifications />
+                        </ProtectedRoute>
+                    }
+                />
+
+                <Route
                     path="/review/:sessionId/:tutorId"
                     element={
                         <ProtectedRoute user={user}>
@@ -153,6 +181,7 @@ function App() {
             </Routes>
         </BrowserRouter>
     );
+    return <NotificationProvider key={token} token={token}>{app}</NotificationProvider>;
 }
 
 export default App;

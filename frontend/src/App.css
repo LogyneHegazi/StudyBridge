@@ -30,6 +30,22 @@ body {
     font-size: 16px;
 }
 
+.header-notifications {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.header-notification-count {
+    min-width: 1.4em;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: #5145a5;
+    color: white;
+    font-size: 0.8rem;
+    text-align: center;
+}
+
 /* Create Listing Form Card */
 .create-listing {
     background-color: white;

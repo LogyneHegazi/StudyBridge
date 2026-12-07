@@ -1,5 +1,7 @@
 
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { requestMySessions, sendBookingMutation } from '../services/bookingMutation';
 
 function BrowseListings() {
   const [listings, setListings] = useState([]);
@@ -10,6 +12,8 @@ function BrowseListings() {
   const [messages, setMessages] = useState({});
   const [feedback, setFeedback] = useState({});
   const [submitting, setSubmitting] = useState({});
+  const [unconfirmed, setUnconfirmed] = useState({});
+  const [confirmedSlots, setConfirmedSlots] = useState({});
 
   useEffect(() => {
     const fetchListings = async () => {
@@ -44,6 +48,7 @@ function BrowseListings() {
 
   const handleRequest = async (listingId) => {
     const slotId = selectedSlots[listingId];
+    if (submitting[listingId] || unconfirmed[listingId] || confirmedSlots[slotId]) return;
 
     if (!slotId) {
       setFeedback((prev) => ({
@@ -59,28 +64,11 @@ function BrowseListings() {
         [listingId]: true
       }));
 
-      const token = localStorage.getItem('token');
-
-      const response = await fetch(
-        'http://localhost:3000/api/session-requests',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify({
-            listingId,
-            slotId,
-            message: messages[listingId] || ''
-          })
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Request failed');
+      const result = await sendBookingMutation('', 'POST', { listingId, slotId, message: messages[listingId] || '' });
+      if (result.uncertain) {
+        setUnconfirmed(previous => ({ ...previous, [listingId]: slotId }));
+        await checkRequest(listingId, slotId);
+        return;
       }
 
       setFeedback((prev) => ({
@@ -111,6 +99,31 @@ function BrowseListings() {
     }
   };
 
+  async function checkRequest(listingId, slotId) {
+    setSubmitting(previous => ({ ...previous, [listingId]: true }));
+    setFeedback(previous => ({ ...previous, [listingId]: 'Checking My Sessions for this request…' }));
+    try {
+      const { sessions } = await requestMySessions();
+      const found = sessions.some(session =>
+        session.listing?._id === listingId && session.slotId === slotId &&
+        ['Pending', 'Accepted', 'Completed'].includes(session.status)
+      );
+      if (found) setConfirmedSlots(previous => ({ ...previous, [slotId]: true }));
+      setSelectedSlots(previous => ({ ...previous, [listingId]: '' }));
+      setUnconfirmed(previous => ({ ...previous, [listingId]: null }));
+      setFeedback(previous => ({ ...previous, [listingId]: found
+        ? 'A request for this slot is already in My Sessions.'
+        : 'The request could not be confirmed. My Sessions was refreshed. Review it before trying again.' }));
+    } catch {
+      setFeedback(previous => ({
+        ...previous,
+        [listingId]: 'The request could not be confirmed and My Sessions could not be refreshed. Check again before submitting another request for this listing.'
+      }));
+    } finally {
+      setSubmitting(previous => ({ ...previous, [listingId]: false }));
+    }
+  }
+
   if (loading) return <p>Loading tutoring listings...</p>;
   if (error) return <p>{error}</p>;
 
@@ -139,6 +152,7 @@ function BrowseListings() {
             ).length > 0 ? (
               <select
                 value={selectedSlots[listing._id] || ''}
+                disabled={submitting[listing._id] || Boolean(unconfirmed[listing._id])}
                 onChange={(e) =>
                   setSelectedSlots((prev) => ({
                     ...prev,
@@ -151,7 +165,7 @@ function BrowseListings() {
                 {listing.availableSlots
                   .filter((slot) => new Date(slot.startsAt) > new Date())
                   .map((slot) => (
-                    <option key={slot._id} value={slot._id}>
+                    <option key={slot._id} value={slot._id} disabled={confirmedSlots[slot._id]}>
                       {new Date(slot.startsAt).toLocaleString()}
                       {' - '}
                       {new Date(slot.endsAt).toLocaleTimeString()}
@@ -183,7 +197,7 @@ function BrowseListings() {
                 !listing.availableSlots?.some(
                   (slot) => new Date(slot.startsAt) > new Date()
                 ) ||
-                submitting[listing._id]
+                submitting[listing._id] || Boolean(unconfirmed[listing._id])
               }
             >
               {submitting[listing._id]
@@ -193,6 +207,17 @@ function BrowseListings() {
 
             {feedback[listing._id] && (
               <p>{feedback[listing._id]}</p>
+            )}
+
+            {unconfirmed[listing._id] && (
+              <>
+                <button type="button" disabled={submitting[listing._id]}
+                  onClick={() => checkRequest(listing._id, unconfirmed[listing._id])}>
+                  Check My Sessions
+                </button>
+                {' '}
+                <Link to="/my-sessions">My Sessions</Link>
+              </>
             )}
 
             <hr />
