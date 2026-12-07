@@ -1,33 +1,32 @@
 const express = require('express');
 const router = express.Router();
 
-const {
-    getIncomingRequests,
-    updateRequestStatus
-} = require('../controllers/tutorRequestController');
-
 const protect = require('../middleware/auth');
 
 const {
     getAvailableListings,
     createSessionRequest,
-    getMySessions
+    getMySessions,
+    rescheduleSessionRequest,
+    cancelSessionRequest
 } = require('../controllers/sessionRequestController');
 
-// Browse all available tutoring listings
+const {
+    getIncomingRequests,
+    updateRequestStatus
+} = require('../controllers/tutorRequestController');
+
+// UC3: Browse available tutoring listings and manage student session requests
 router.get('/listings', protect, getAvailableListings);
-
-// Request a tutoring session
 router.post('/', protect, createSessionRequest);
-
-// View the logged-in student's sessions
 router.get('/my-sessions', protect, getMySessions);
 
-// UC4: View incoming tutoring requests
+// UC4: Tutor incoming requests management
 router.get('/incoming', protect, getIncomingRequests);
-
-// UC4: Update request status
 router.patch('/:id/status', protect, updateRequestStatus);
 
-module.exports = router;
+// UC5: Student reschedule or cancel tutoring sessions
+router.patch('/:id/reschedule', protect, rescheduleSessionRequest);
+router.patch('/:id/cancel', protect, cancelSessionRequest);
 
+module.exports = router;
