@@ -1,11 +1,10 @@
-const bookingUrl = 'http://localhost:3000/api/session-requests';
+import { authHeader, handleExpiredLogin } from './auth';
 
-function authHeader() {
-  return { Authorization: `Bearer ${localStorage.getItem('token')}` };
-}
+const bookingUrl = 'http://localhost:3000/api/session-requests';
 
 export async function requestMySessions() {
   const response = await fetch(`${bookingUrl}/my-sessions`, { headers: authHeader(), cache: 'no-store' });
+  if (handleExpiredLogin(response)) throw new Error('Your session has expired. Please log in again.');
   if (!response.ok) throw new Error('Could not refresh My Sessions.');
   const data = await response.json();
   if (!Array.isArray(data.sessions)) throw new Error('Could not refresh My Sessions.');
@@ -21,6 +20,9 @@ export async function sendBookingMutation(path, method, body) {
       headers: { ...authHeader(), ...(body && { 'Content-Type': 'application/json' }) },
       body: body ? JSON.stringify(body) : undefined
     });
+    if (handleExpiredLogin(response)) {
+      throw new Error('Your session has expired. Please log in again.');
+    }
     data = await response.json();
   } catch {
     return { uncertain: true };

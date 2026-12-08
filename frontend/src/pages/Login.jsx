@@ -7,6 +7,9 @@ function Login({ onLogin }) {
   const [error, setError] = useState('');
   const navigate = useNavigate();
 
+  // handleExpiredLogin sends people here as /login?expired=true
+  const expired = window.location.search.includes('expired=true');
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -34,6 +37,7 @@ function Login({ onLogin }) {
   return (
     <main style={{ padding: '40px 20px', maxWidth: '400px', margin: '0 auto', fontFamily: 'sans-serif' }}>
       <h2>Log in</h2>
+      {expired && <p style={{ color: '#b45309' }}>Your session has expired. Please log in again.</p>}
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required style={{ padding: '10px' }} />
         <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required style={{ padding: '10px' }} />

@@ -22,39 +22,31 @@ import MySessions from './pages/MySessions';
 import Notifications from './pages/Notifications';
 import IncomingRequests from './pages/IncomingRequests';
 import Chat from './pages/Chat';
+import TutorProfile from './pages/TutorProfile';
+
+import { getSavedUser, saveLogin, clearLogin, authHeader, handleExpiredLogin } from './services/auth';
 
 import './App.css';
 
-function readStoredUser() {
-    try {
-        return localStorage.getItem('token')
-            ? JSON.parse(localStorage.getItem('user'))
-            : null;
-    } catch {
-        return null;
-    }
-}
-
 function App() {
-    const [user, setUser] = useState(readStoredUser);
+    // Who is logged in. getSavedUser() also clears a broken or half saved login
+    const [user, setUser] = useState(getSavedUser);
     const token = user ? localStorage.getItem('token') : null;
 
     const handleLogin = (userData, token) => {
-        localStorage.setItem('token', token);
-        localStorage.setItem('user', JSON.stringify(userData));
+        saveLogin(userData, token);
         setUser(userData);
     };
 
     const handleLogout = () => {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
+        clearLogin();
         setUser(null);
     };
 
     useEffect(() => {
         function syncStoredUser(event) {
             if (event.key === 'token' || event.key === 'user' || event.key === null) {
-                setUser(readStoredUser());
+                setUser(getSavedUser());
             }
         }
 
@@ -63,26 +55,27 @@ function App() {
         return () => window.removeEventListener('storage', syncStoredUser);
     }, []);
 
-    // Check whether the saved token is still valid.
+    // Ask the backend "who am I?" when the app opens, then every minute.
+    // If the token has expired, handleExpiredLogin clears everything
+    // and sends the user to the login page, whatever page they are on.
     useEffect(() => {
-        const token = localStorage.getItem('token');
-
-        if (!token) {
+        if (!user) {
             return;
         }
 
-        fetch('http://localhost:3000/api/auth/me', {
-            headers: { Authorization: `Bearer ${token}` }
-        })
-            .then((res) => {
-                if (res.status === 401 && localStorage.getItem('token') === token) {
-                    handleLogout();
-                }
-            })
-            .catch(() => {
-                // Server not reachable: keep the user logged in for now.
-            });
-    }, []);
+        function checkLogin() {
+            fetch('http://localhost:3000/api/auth/me', { headers: authHeader() })
+                .then((res) => handleExpiredLogin(res))
+                .catch(() => {
+                    // Server not reachable: keep the user logged in for now.
+                });
+        }
+
+        checkLogin();
+        const timer = setInterval(checkLogin, 60000); // 60000 ms = 1 minute
+
+        return () => clearInterval(timer); // stop checking after log out
+    }, [user]);
 
     const app = (
         <BrowserRouter>
@@ -178,6 +171,16 @@ function App() {
                     element={
                         <ProtectedRoute user={user}>
                             <IncomingRequests />
+                        </ProtectedRoute>
+                    }
+                />
+
+                {/* Public tutor profile, opened from a listing */}
+                <Route
+                    path="/tutors/:id"
+                    element={
+                        <ProtectedRoute user={user}>
+                            <TutorProfile />
                         </ProtectedRoute>
                     }
                 />

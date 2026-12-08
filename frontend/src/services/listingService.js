@@ -1,3 +1,5 @@
+import { handleExpiredLogin } from './auth';
+
 const API_URL = 'http://localhost:3000/api/listings';
 
 // Get authentication token
@@ -20,6 +22,11 @@ const sendRequest = async (endpoint, options = {}) => {
             ...options.headers
         }
     });
+
+    // Token expired: clear the login and go to the login page
+    if (handleExpiredLogin(response)) {
+        throw new Error('Your session has expired. Please log in again.');
+    }
 
     const data = await response.json();
 

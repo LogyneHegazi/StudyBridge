@@ -190,7 +190,12 @@ const filteredListings = listings.filter((listing) => {
             <p>Subject: {listing.subject}</p>
             <p>{listing.description}</p>
             <p>
-              Tutor: {listing.tutor?.name || 'Unknown'}
+              Tutor:{' '}
+              {listing.tutor?._id ? (
+                <Link to={`/tutors/${listing.tutor._id}`}>{listing.tutor.name}</Link>
+              ) : (
+                'Unknown'
+              )}
             </p>
             <p>Mode: {listing.mode}</p>
 
