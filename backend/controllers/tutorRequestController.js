@@ -4,6 +4,7 @@ const TutoringListing = require('../models/TutoringListing');
 const bookingProtection = require('../services/bookingProtection');
 const { eventTypes } = require('../models/Notification');
 const notificationService = require('../services/notificationService');
+const calendarSyncService = require('../services/calendarSyncService');
 const { BookingError, getBookingInterval, getOriginalSlot } = bookingProtection;
 
 const requestStatuses = SessionRequest.schema.path('status').enumValues;
@@ -66,6 +67,10 @@ async function updateRequestStatus(req, res) {
         const request = status === 'Accepted'
             ? await bookingProtection.withTutorBookingTransaction(req.user.id, changeStatus)
             : await bookingProtection.withBookingTransaction(changeStatus);
+
+        await calendarSyncService.syncBookingCalendar(request._id).catch(err => {
+            console.error('Calendar sync after status update failed:', err.message);
+        });
 
         res.status(200).json({
             message: `Request ${status.toLowerCase()} successfully.`,

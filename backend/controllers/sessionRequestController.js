@@ -1,11 +1,13 @@
-
 const mongoose = require('mongoose');
 const SessionRequest = require('../models/SessionRequest');
 const TutoringListing = require('../models/TutoringListing');
 const { eventTypes } = require('../models/Notification');
 const notificationService = require('../services/notificationService');
+const calendarSyncService = require('../services/calendarSyncService');
 const bookingProtection = require('../services/bookingProtection');
-const { BookingError, findExactSlotReservation, isValidInterval } = bookingProtection;
+const { BookingError, findExactSlotReservation, getBookingInterval, isValidInterval } = bookingProtection;
+
+const requestStatuses = SessionRequest.schema.path('status').enumValues;
 
 // 1. Get all available tutoring listings
 const getAvailableListings = async (req, res) => {
@@ -123,7 +125,7 @@ async function createSessionRequest(req, res) {
 // 3. Get the logged-in student's session requests
 const getMySessions = async (req, res) => {
     try {
-        const sessions = await SessionRequest.find({ student: req.user.id })
+        const sessionDocs = await SessionRequest.find({ student: req.user.id })
             .populate({
                 path: 'listing',
                 select: 'title subject description mode tutor availableSlots isActive',
@@ -133,6 +135,15 @@ const getMySessions = async (req, res) => {
                 }
             })
             .sort({ createdAt: -1 });
+
+        const sessions = sessionDocs.map(doc => {
+            const raw = typeof doc.toObject === 'function' ? doc.toObject() : doc;
+            return {
+                ...raw,
+                scheduledEndAt: getBookingInterval(raw)?.endsAt ?? raw.scheduledEndAt ?? null,
+                version: raw.__v ?? 0
+            };
+        });
 
         const listingIds = [
             ...new Set(
@@ -164,10 +175,56 @@ const getMySessions = async (req, res) => {
             }
         }
 
+        const tutorIds = [
+            ...new Set(
+                sessions
+                    .map(session => session.listing?.tutor?._id?.toString())
+                    .filter(Boolean)
+            )
+        ];
+
+        const tutorBusyIntervals = {};
+
+        if (tutorIds.length > 0) {
+            const tutorListings = await TutoringListing.find({
+                tutor: { $in: tutorIds }
+            }).select('_id tutor').lean();
+
+            const tutorByListingId = new Map(
+                tutorListings.map(item => [String(item._id), String(item.tutor)])
+            );
+
+            if (tutorListings.length > 0) {
+                const busyBookings = await SessionRequest.find({
+                    listing: { $in: tutorListings.map(item => item._id) },
+                    status: { $in: ['Accepted', 'Completed'] }
+                })
+                    .populate({ path: 'listing', select: 'availableSlots' })
+                    .lean();
+
+                for (const busy of busyBookings) {
+                    const interval = getBookingInterval(busy);
+                    const tId = tutorByListingId.get(String(busy.listing?._id ?? busy.listing));
+                    if (!interval || !tId) continue;
+
+                    if (!tutorBusyIntervals[tId]) {
+                        tutorBusyIntervals[tId] = [];
+                    }
+
+                    tutorBusyIntervals[tId].push({
+                        requestId: String(busy._id),
+                        startsAt: interval.startsAt,
+                        endsAt: interval.endsAt
+                    });
+                }
+            }
+        }
+
         res.status(200).json({
             message: 'Your session requests retrieved successfully',
             sessions,
-            bookedSlotsByListing
+            bookedSlotsByListing,
+            tutorBusyIntervals
         });
     } catch (error) {
         console.error('Get my sessions error:', error);
@@ -190,10 +247,13 @@ async function rescheduleSessionRequest(req, res) {
             throw new BookingError(400, 'Invalid time slot ID.');
         }
 
+        const expectedRevision = parseExpectedRevision(req.body);
+
         const sessionRequest = await changeStudentBooking(
             req,
             'reschedule',
             eventTypes.RESCHEDULED,
+            expectedRevision,
             async (current, listing, session) => {
                 if (String(current.slotId) === newSlotId.toLowerCase()) {
                     throw new BookingError(400, 'Please choose a different time slot than your current booking.');
@@ -215,6 +275,13 @@ async function rescheduleSessionRequest(req, res) {
                     throw new BookingError(400, 'This time slot has already been booked.');
                 }
 
+                await bookingProtection.assertTutorAvailability(
+                    listing.tutor,
+                    { _id: current._id, listing, slotId: slot._id },
+                    { startsAt: slot.startsAt, endsAt: slot.endsAt },
+                    session
+                );
+
                 return {
                     slotId: slot._id,
                     scheduledAt: slot.startsAt,
@@ -223,6 +290,10 @@ async function rescheduleSessionRequest(req, res) {
                 };
             }
         );
+
+        await calendarSyncService.syncBookingCalendar(sessionRequest._id).catch(err => {
+            console.error('Calendar sync after reschedule failed:', err.message);
+        });
 
         res.status(200).json({
             message: 'Session rescheduled successfully! Status reset to Pending.',
@@ -236,12 +307,19 @@ async function rescheduleSessionRequest(req, res) {
 // 5. Cancel a tutoring session (Use Case 5)
 async function cancelSessionRequest(req, res) {
     try {
+        const expectedRevision = parseExpectedRevision(req.body);
+
         const sessionRequest = await changeStudentBooking(
             req,
             'cancel',
             eventTypes.CANCELLED,
+            expectedRevision,
             () => ({ status: 'Cancelled' })
         );
+
+        await calendarSyncService.syncBookingCalendar(sessionRequest._id).catch(err => {
+            console.error('Calendar sync after cancellation failed:', err.message);
+        });
 
         res.status(200).json({
             message: 'Session cancelled successfully.',
@@ -252,7 +330,35 @@ async function cancelSessionRequest(req, res) {
     }
 }
 
-async function changeStudentBooking(req, action, type, getChanges) {
+function parseExpectedRevision(body) {
+    const { expectedSlotId, expectedStatus, expectedVersion } = body ?? {};
+    const provided =
+        expectedSlotId !== undefined ||
+        expectedStatus !== undefined ||
+        expectedVersion !== undefined;
+
+    if (!provided) {
+        return null;
+    }
+
+    if (
+        typeof expectedSlotId !== 'string' ||
+        !mongoose.isObjectIdOrHexString(expectedSlotId) ||
+        !requestStatuses.includes(expectedStatus) ||
+        !Number.isSafeInteger(expectedVersion) ||
+        expectedVersion < 0
+    ) {
+        throw new BookingError(400, 'Provide a valid expectedSlotId, expectedStatus and expectedVersion.');
+    }
+
+    return {
+        expectedSlotId: expectedSlotId.toLowerCase(),
+        expectedStatus,
+        expectedVersion
+    };
+}
+
+async function changeStudentBooking(req, action, type, expectedRevision, getChanges) {
     const { id } = req.params;
     const studentId = req.user.id;
 
@@ -260,10 +366,21 @@ async function changeStudentBooking(req, action, type, getChanges) {
         throw new BookingError(400, 'Invalid session request ID.');
     }
 
-    // Remember the revision this operation first saw.
+    // Remember the revision this operation first saw (or browser-observed revision).
     const expected = await SessionRequest.findById(id).lean();
 
     assertStudentOwner(expected, studentId, action);
+
+    if (
+        expectedRevision &&
+        (
+            String(expected.slotId) !== expectedRevision.expectedSlotId ||
+            expected.status !== expectedRevision.expectedStatus ||
+            (expected.__v ?? 0) !== expectedRevision.expectedVersion
+        )
+    ) {
+        throw changedBooking();
+    }
 
     const owner = await TutoringListing.findById(expected.listing)
         .select('tutor')
@@ -276,10 +393,14 @@ async function changeStudentBooking(req, action, type, getChanges) {
 
         assertStudentOwner(current, studentId, action);
 
+        const matchSlotId = expectedRevision ? expectedRevision.expectedSlotId : String(expected.slotId);
+        const matchStatus = expectedRevision ? expectedRevision.expectedStatus : expected.status;
+        const matchVersion = expectedRevision ? expectedRevision.expectedVersion : expected.__v;
+
         if (
-            current.__v !== expected.__v ||
-            current.status !== expected.status ||
-            String(current.slotId) !== String(expected.slotId) ||
+            (expectedRevision ? (current.__v ?? 0) !== matchVersion : current.__v !== matchVersion) ||
+            current.status !== matchStatus ||
+            String(current.slotId) !== matchSlotId ||
             String(current.listing) !== String(expected.listing)
         ) {
             throw changedBooking();

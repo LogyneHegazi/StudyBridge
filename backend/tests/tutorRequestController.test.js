@@ -245,6 +245,10 @@ for (const [handler, status] of [[rescheduleSessionRequest, 'Pending'], [cancelS
         t.mock.method(TutoringListing, 'findById', () => ({
             select: () => query(listing), session: async () => listing
         }));
+        t.mock.method(TutoringListing, 'find', () => ({
+            select: () => ({ session: async () => [{ _id: listingId }] })
+        }));
+        t.mock.method(SessionRequest, 'find', () => query([]));
         t.mock.method(SessionRequest, 'exists', () => ({ session: async () => null }));
         const write = t.mock.method(SessionRequest, 'findOneAndUpdate', async () => request);
         const res = response();

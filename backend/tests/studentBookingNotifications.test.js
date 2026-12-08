@@ -45,11 +45,27 @@ function fixture(t, options = {}) {
             return options.missingListing ? null : listing;
         }
     }));
+    t.mock.method(TutoringListing, 'find', () => ({
+        select: () => ({
+            session: async session => {
+                assert.equal(session, staged);
+                return [{ _id: listingId }];
+            }
+        })
+    }));
     t.mock.method(SessionRequest, 'findById', () => ({
         lean: async () => stored,
         session: session => {
             assert.equal(session, staged);
             return { lean: async () => stored };
+        }
+    }));
+    t.mock.method(SessionRequest, 'find', () => ({
+        session: session => {
+            assert.equal(session, staged);
+            return {
+                populate: () => ({ lean: async () => [] })
+            };
         }
     }));
     t.mock.method(SessionRequest, 'exists', query => ({

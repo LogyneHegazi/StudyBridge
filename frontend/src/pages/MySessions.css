@@ -100,3 +100,37 @@
     font-size: 0.9rem;
     margin-top: 8px;
 }
+
+.my-sessions .calendar-banner {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin-bottom: 18px;
+}
+
+.my-sessions .calendar-banner button,
+.my-sessions .sync-button {
+    padding: 6px 12px;
+    border: none;
+    border-radius: 6px;
+    color: white;
+    background: #2563eb;
+    cursor: pointer;
+}
+
+.my-sessions .calendar-banner .close-button {
+    background: #6b7280;
+}
+
+.my-sessions .calendar-session-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+}

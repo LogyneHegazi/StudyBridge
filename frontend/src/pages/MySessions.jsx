@@ -1,32 +1,67 @@
-
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { authHeader, handleExpiredLogin } from '../services/auth';
 import { requestMySessions, sendBookingMutation } from '../services/bookingMutation';
 import './MySessions.css';
 
+const CALENDAR_API = 'http://localhost:3000/api/calendar';
+
+async function fetchCalendarStatus() {
+  const response = await fetch(`${CALENDAR_API}/status`, {
+    headers: authHeader(),
+    cache: 'no-store'
+  });
+  if (handleExpiredLogin(response)) {
+    throw new Error('Your session has expired. Please log in again.');
+  }
+  if (!response.ok) {
+    return { configured: false, connected: false, email: '' };
+  }
+  return response.json();
+}
+
 function MySessions() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [sessions, setSessions] = useState([]);
   const [bookedSlotsByListing, setBookedSlotsByListing] = useState({});
+  const [tutorBusyIntervals, setTutorBusyIntervals] = useState({});
+  const [calendarStatus, setCalendarStatus] = useState({
+    configured: false,
+    connected: false,
+    email: ''
+  });
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState(() => {
+    const param = searchParams.get('calendar');
+    if (param === 'denied') return 'Google Calendar authorization was cancelled.';
+    if (param === 'error') return 'Could not complete Google Calendar authorization.';
+    return '';
+  });
+  const [feedback, setFeedback] = useState(() =>
+    searchParams.get('calendar') === 'connected'
+      ? 'Google Calendar connected and upcoming accepted sessions synchronized.'
+      : ''
+  );
 
   const [reschedulingId, setReschedulingId] = useState(null);
   const [selectedSlotId, setSelectedSlotId] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
 
-  const refreshSessions = async () => {
+  const refreshSessions = async ({ preserveError = false } = {}) => {
     try {
       const data = await requestMySessions();
       setSessions(data.sessions || []);
       setBookedSlotsByListing(data.bookedSlotsByListing || {});
+      setTutorBusyIntervals(data.tutorBusyIntervals || {});
       setNowMs(Date.now());
       setNeedsRefresh(false);
       return true;
     } catch (err) {
-      setError(err.message);
+      if (!preserveError) {
+        setError(err.message);
+      }
       return false;
     } finally {
       setLoading(false);
@@ -36,13 +71,25 @@ function MySessions() {
   useEffect(() => {
     let cancelled = false;
 
-    const loadInitialSessions = async () => {
+    const loadInitialData = async () => {
       try {
-        const data = await requestMySessions();
+        const [data, calStatus] = await Promise.all([
+          requestMySessions(),
+          fetchCalendarStatus().catch(() => ({
+            configured: false,
+            connected: false,
+            email: ''
+          }))
+        ]);
         if (!cancelled) {
           setSessions(data.sessions || []);
           setBookedSlotsByListing(data.bookedSlotsByListing || {});
+          setTutorBusyIntervals(data.tutorBusyIntervals || {});
+          setCalendarStatus(calStatus);
           setNowMs(Date.now());
+          if (searchParams.has('calendar')) {
+            setSearchParams({}, { replace: true });
+          }
         }
       } catch (err) {
         if (!cancelled) {
@@ -55,12 +102,12 @@ function MySessions() {
       }
     };
 
-    loadInitialSessions();
+    loadInitialData();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [searchParams, setSearchParams]);
 
   const handleOpenReschedule = (session) => {
     setFeedback('');
@@ -69,7 +116,7 @@ function MySessions() {
     setSelectedSlotId('');
   };
 
-  const handleConfirmReschedule = async (sessionId) => {
+  const handleConfirmReschedule = async (session) => {
     if (actionLoading || needsRefresh) return;
     if (!selectedSlotId) {
       setError('Please select a new time slot before confirming.');
@@ -81,7 +128,12 @@ function MySessions() {
       setError('');
       setFeedback('');
 
-      const result = await sendBookingMutation(`/${sessionId}/reschedule`, 'PATCH', { slotId: selectedSlotId });
+      const result = await sendBookingMutation(`/${session._id}/reschedule`, 'PATCH', {
+        slotId: selectedSlotId,
+        expectedSlotId: session.slotId,
+        expectedStatus: session.status,
+        expectedVersion: session.version ?? session.__v ?? 0
+      });
 
       setReschedulingId(null);
       setSelectedSlotId('');
@@ -93,12 +145,13 @@ function MySessions() {
       }
     } catch (err) {
       setError(err.message);
+      await refreshSessions({ preserveError: true });
     } finally {
       setActionLoading(false);
     }
   };
 
-  const handleCancelSession = async (sessionId) => {
+  const handleCancelSession = async (session) => {
     if (actionLoading || needsRefresh) return;
     if (!window.confirm('Are you sure you want to cancel this tutoring session?')) {
       return;
@@ -109,9 +162,13 @@ function MySessions() {
       setError('');
       setFeedback('');
 
-      const result = await sendBookingMutation(`/${sessionId}/cancel`, 'PATCH');
+      const result = await sendBookingMutation(`/${session._id}/cancel`, 'PATCH', {
+        expectedSlotId: session.slotId,
+        expectedStatus: session.status,
+        expectedVersion: session.version ?? session.__v ?? 0
+      });
 
-      if (reschedulingId === sessionId) {
+      if (reschedulingId === session._id) {
         setReschedulingId(null);
         setSelectedSlotId('');
       }
@@ -122,6 +179,79 @@ function MySessions() {
         setFeedback(result.data.message || 'Session cancelled.');
         await refreshConfirmedBooking();
       }
+    } catch (err) {
+      setError(err.message);
+      await refreshSessions({ preserveError: true });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleConnectGoogleCalendar = async () => {
+    try {
+      setActionLoading(true);
+      setError('');
+      setFeedback('');
+      const response = await fetch(`${CALENDAR_API}/google/auth-url`, {
+        headers: authHeader()
+      });
+      if (handleExpiredLogin(response)) {
+        throw new Error('Your session has expired. Please log in again.');
+      }
+      const data = await response.json();
+      if (!response.ok || !data.url) {
+        throw new Error(data.message || 'Could not start Google Calendar authorization.');
+      }
+      window.location.assign(data.url);
+    } catch (err) {
+      setError(err.message);
+      setActionLoading(false);
+    }
+  };
+
+  const handleDisconnectGoogleCalendar = async () => {
+    try {
+      setActionLoading(true);
+      setError('');
+      setFeedback('');
+      const response = await fetch(`${CALENDAR_API}/google/disconnect`, {
+        method: 'DELETE',
+        headers: authHeader()
+      });
+      if (handleExpiredLogin(response)) {
+        throw new Error('Your session has expired. Please log in again.');
+      }
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || 'Could not disconnect Google Calendar.');
+      }
+      setCalendarStatus((prev) => ({ ...prev, connected: false, email: '' }));
+      setFeedback(data.message || 'Google Calendar disconnected.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleSyncSession = async (sessionId) => {
+    try {
+      setActionLoading(true);
+      setError('');
+      setFeedback('');
+      const response = await fetch(`${CALENDAR_API}/sync/${sessionId}`, {
+        method: 'POST',
+        headers: authHeader()
+      });
+      if (handleExpiredLogin(response)) {
+        throw new Error('Your session has expired. Please log in again.');
+      }
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.message || 'Calendar synchronization failed.');
+      }
+      setFeedback(data.message || 'Session synchronized with Google Calendar.');
+      await refreshSessions({ preserveError: true });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -161,6 +291,46 @@ function MySessions() {
     <div className="my-sessions">
       <h1>My Tutoring Sessions</h1>
 
+      <div className="calendar-banner">
+        <div>
+          <strong>Google Calendar Sync:</strong>{' '}
+          {!calendarStatus.configured ? (
+            <span className="session-note">
+              Not configured on server (add Google OAuth credentials to enable).
+            </span>
+          ) : calendarStatus.connected ? (
+            <span>
+              Connected{calendarStatus.email ? ` (${calendarStatus.email})` : ''}
+            </span>
+          ) : (
+            <span>Not connected</span>
+          )}
+        </div>
+        {calendarStatus.configured && (
+          <div>
+            {calendarStatus.connected ? (
+              <button
+                type="button"
+                className="close-button"
+                disabled={actionLoading}
+                onClick={handleDisconnectGoogleCalendar}
+              >
+                Disconnect Calendar
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="reschedule-button"
+                disabled={actionLoading}
+                onClick={handleConnectGoogleCalendar}
+              >
+                Connect Google Calendar
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
       {feedback && <p className="session-success">{feedback}</p>}
       {error && <p className="session-error">{error}</p>}
 
@@ -187,20 +357,34 @@ function MySessions() {
           const bookedSlotIds = new Set(
             ((listingId && bookedSlotsByListing[listingId]) || []).map(String)
           );
+          const busyIntervals = (tutorId && tutorBusyIntervals[String(tutorId)]) || [];
 
-          const otherSlots = availableSlots.filter(
-            (slot) =>
-              String(slot._id) !== String(session.slotId) &&
-              new Date(slot.startsAt).getTime() > nowMs &&
-              !bookedSlotIds.has(String(slot._id))
-          );
+          const otherSlots = availableSlots.filter((slot) => {
+            if (String(slot._id) === String(session.slotId)) return false;
+            const slotStartMs = new Date(slot.startsAt).getTime();
+            const slotEndMs = new Date(slot.endsAt).getTime();
+            if (slotStartMs <= nowMs) return false;
+            if (bookedSlotIds.has(String(slot._id))) return false;
+            const overlapsTutorBooking = busyIntervals.some(
+              (interval) =>
+                String(interval.requestId) !== String(session._id) &&
+                slotStartMs < new Date(interval.endsAt).getTime() &&
+                slotEndMs > new Date(interval.startsAt).getTime()
+            );
+            return !overlapsTutorBooking;
+          });
 
           return (
             <div className="session-card" key={session._id}>
               <h2>{session.listing?.title || 'Tutoring session'}</h2>
               <p>Subject: {session.listing?.subject || 'N/A'}</p>
               <p>Tutor: {session.listing?.tutor?.name || 'Unknown'}</p>
-              <p>Date: {new Date(session.scheduledAt).toLocaleString()}</p>
+              <p>
+                Date: {new Date(session.scheduledAt).toLocaleString()}
+                {session.scheduledEndAt
+                  ? ` - ${new Date(session.scheduledEndAt).toLocaleTimeString()}`
+                  : ''}
+              </p>
 
               <p>
                 Status:{' '}
@@ -210,6 +394,34 @@ function MySessions() {
                   {session.status}
                 </span>
               </p>
+
+              {calendarStatus.connected && (
+                <div className="calendar-session-status">
+                  {session.calendarSync?.studentEventId ? (
+                    <span className="session-note">
+                      Synced to Google Calendar ({session.calendarSync.syncedStatus || session.status})
+                    </span>
+                  ) : session.status === 'Accepted' ? (
+                    <span className="session-note">Not yet synced to Google Calendar.</span>
+                  ) : null}
+                  {session.calendarSync?.lastError && (
+                    <span className="session-error">
+                      {' '}
+                      Calendar error: {session.calendarSync.lastError}
+                    </span>
+                  )}
+                  {session.status === 'Accepted' && isUpcoming && (
+                    <button
+                      type="button"
+                      className="sync-button"
+                      disabled={actionLoading}
+                      onClick={() => handleSyncSession(session._id)}
+                    >
+                      {session.calendarSync?.studentEventId ? 'Re-sync Calendar' : 'Sync to Calendar'}
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Open the conversation for this tutoring request */}
               <div style={{ marginTop: '12px' }}>
@@ -260,7 +472,7 @@ function MySessions() {
                             type="button"
                             className="confirm-button"
                             disabled={actionLoading || needsRefresh}
-                            onClick={() => handleConfirmReschedule(session._id)}
+                            onClick={() => handleConfirmReschedule(session)}
                           >
                             Confirm Reschedule
                           </button>
@@ -296,7 +508,7 @@ function MySessions() {
                         type="button"
                         className="cancel-button"
                         disabled={actionLoading || needsRefresh}
-                        onClick={() => handleCancelSession(session._id)}
+                        onClick={() => handleCancelSession(session)}
                       >
                         Cancel Session
                       </button>
@@ -327,4 +539,3 @@ function MySessions() {
 }
 
 export default MySessions;
-

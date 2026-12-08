@@ -37,6 +37,15 @@ const sessionRequestSchema = new mongoose.Schema({
     type: String,
     enum: ['Pending', 'Accepted', 'Rejected', 'Cancelled', 'Completed'],
     default: 'Pending'
+  },
+
+  calendarSync: {
+    studentEventId: { type: String, default: null },
+    tutorEventId: { type: String, default: null },
+    syncedVersion: { type: Number, default: null },
+    syncedStatus: { type: String, default: null },
+    lastSyncedAt: { type: Date, default: null },
+    lastError: { type: String, default: '' }
   }
 
 }, { timestamps: true });

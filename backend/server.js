@@ -16,6 +16,8 @@ const sessionRequestRoutes = require('./routes/sessionRequestRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const messageRoutes = require('./routes/messageRoutes');
 const profileRoutes = require('./routes/profileRoutes');
+const calendarRoutes = require('./routes/calendarRoutes');
+const { startReminderScheduler } = require('./services/reminderService');
 
 const { Notification } = require('./models/Notification');
 const Conversation = require('./models/Conversation');
@@ -39,6 +41,7 @@ app.use('/api/session-requests', sessionRequestRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api/profiles', profileRoutes);
+app.use('/api/calendar', calendarRoutes);
 
 // HTTP server
 const httpServer = http.createServer(app);
@@ -230,6 +233,9 @@ const startServer = async ({
 } = {}) => {
     await connectDB();
     await Notification.createIndexes();
+
+    const stopReminders = startReminderScheduler();
+    httpServer.once('close', stopReminders);
 
     return new Promise((resolve, reject) => {
         httpServer.once('error', reject);
