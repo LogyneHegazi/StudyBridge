@@ -14,6 +14,9 @@ function BrowseListings() {
   const [submitting, setSubmitting] = useState({});
   const [unconfirmed, setUnconfirmed] = useState({});
   const [confirmedSlots, setConfirmedSlots] = useState({});
+  const [searchTerm, setSearchTerm] = useState('');
+const [selectedSubject, setSelectedSubject] = useState('All');
+
 
   useEffect(() => {
     const fetchListings = async () => {
@@ -126,14 +129,60 @@ function BrowseListings() {
 
   if (loading) return <p>Loading tutoring listings...</p>;
   if (error) return <p>{error}</p>;
+  const subjects = [
+  ...new Set(
+    listings
+      .map((listing) => listing.subject)
+      .filter(Boolean)
+  )
+];
+
+const filteredListings = listings.filter((listing) => {
+  const matchesSearch = listing.subject
+    ?.toLowerCase()
+    .includes(searchTerm.toLowerCase());
+
+  const matchesSubject =
+    selectedSubject === 'All' ||
+    listing.subject === selectedSubject;
+
+  return matchesSearch && matchesSubject;
+});
+
 
   return (
     <div>
       <h1>Browse Tutoring Listings</h1>
+      <div>
+  <input
+    type="text"
+    placeholder="Search by subject..."
+    value={searchTerm}
+    onChange={(e) => setSearchTerm(e.target.value)}
+  />
 
-      {listings.length === 0 ? (
-        <p>No tutoring listings available yet.</p>
-      ) : (
+  <select
+    value={selectedSubject}
+    onChange={(e) => setSelectedSubject(e.target.value)}
+  >
+    <option value="All">All Subjects</option>
+
+    {subjects.map((subject) => (
+      <option key={subject} value={subject}>
+        {subject}
+      </option>
+    ))}
+  </select>
+</div>
+
+{filteredListings.length === 0 ? (
+  <p>
+    {listings.length === 0
+      ? 'No tutoring listings available yet.'
+      : 'No listings match your search.'}
+  </p>
+) : (
+  filteredListings.map((listing) => (
         listings.map((listing) => (
           <div key={listing._id}>
             <h2>{listing.title}</h2>
@@ -223,7 +272,7 @@ function BrowseListings() {
             <hr />
           </div>
         ))
-      )}
+           )))}
     </div>
   );
 }

@@ -3,6 +3,10 @@ require('dotenv').config();
 
 const express = require('express');
 const cors = require('cors');
+const http = require('http');
+const jwt = require('jsonwebtoken');
+const { Server } = require('socket.io');
+
 const connectDB = require('./db');
 
 const authRoutes = require('./routes/authRoutes');
@@ -10,8 +14,13 @@ const reviewRoutes = require('./routes/reviewRoutes');
 const tutoringListingRoutes = require('./routes/tutoringListingRoutes');
 const sessionRequestRoutes = require('./routes/sessionRequestRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
+const messageRoutes = require('./routes/messageRoutes');
+
 const { Notification } = require('./models/Notification');
-const app = express(); 
+const Conversation = require('./models/Conversation');
+const Message = require('./models/Message');
+
+const app = express();
 
 app.use(cors());
 app.use(express.json());
@@ -21,35 +30,226 @@ app.get('/api/health', (req, res) => {
     res.status(200).json({ status: 'ok' });
 });
 
-// Authentication routes
+// Existing routes
 app.use('/api/auth', authRoutes);
 app.use('/api/reviews', reviewRoutes);
-
-// Tutoring listing routes
 app.use('/api/listings', tutoringListingRoutes);
-// Session request routes
 app.use('/api/session-requests', sessionRequestRoutes);
 app.use('/api/notifications', notificationRoutes);
-const startServer = async ({ port = process.env.PORT || 3000, host } = {}) => {
+app.use('/api/messages', messageRoutes);
+
+// HTTP server
+const httpServer = http.createServer(app);
+
+// Socket.IO server
+const allowedOrigins = [
+    'http://localhost:5173',
+    'http://localhost:5174',
+    process.env.FRONTEND_URL
+].filter(Boolean);
+
+const io = new Server(httpServer, {
+    cors: {
+        origin: allowedOrigins,
+        methods: ['GET', 'POST']
+    }
+});
+
+app.set('io', io);
+
+// Authenticate Socket.IO connections
+io.use((socket, next) => {
+    try {
+        const token = socket.handshake.auth?.token;
+
+        if (!token) {
+            return next(new Error('Authentication required'));
+        }
+
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+        socket.userId = decoded.id;
+
+        next();
+    } catch (error) {
+        next(new Error('Invalid or expired token'));
+    }
+});
+
+// Real-time messaging
+io.on('connection', (socket) => {
+    console.log('Authenticated user connected:', socket.userId);
+
+    // Join a conversation after checking authorization
+    socket.on('conversation:join', async (conversationId, callback) => {
+        try {
+            if (
+                typeof conversationId !== 'string' ||
+                !/^[0-9a-fA-F]{24}$/.test(conversationId)
+            ) {
+                return callback?.({
+                    success: false,
+                    message: 'Invalid conversation ID'
+                });
+            }
+
+            const conversation = await Conversation.findById(conversationId);
+
+            if (!conversation) {
+                return callback?.({
+                    success: false,
+                    message: 'Conversation not found'
+                });
+            }
+
+            const userId = socket.userId.toString();
+
+            const isParticipant =
+                conversation.student.toString() === userId ||
+                conversation.tutor.toString() === userId;
+
+            if (!isParticipant) {
+                return callback?.({
+                    success: false,
+                    message: 'Access denied'
+                });
+            }
+
+            socket.join(`conversation:${conversationId}`);
+
+            callback?.({ success: true });
+        } catch (error) {
+            console.error('Join conversation error:', error);
+
+            callback?.({
+                success: false,
+                message: 'Could not join conversation'
+            });
+        }
+    });
+
+    // Send and save a message
+    socket.on('message:send', async (data, callback) => {
+        try {
+            const { conversationId, content } = data || {};
+
+            if (
+                typeof conversationId !== 'string' ||
+                !/^[0-9a-fA-F]{24}$/.test(conversationId)
+            ) {
+                return callback?.({
+                    success: false,
+                    message: 'Invalid conversation ID'
+                });
+            }
+
+            if (
+                typeof content !== 'string' ||
+                !content.trim() ||
+                content.trim().length > 2000
+            ) {
+                return callback?.({
+                    success: false,
+                    message: 'Message must contain 1–2000 characters'
+                });
+            }
+
+            const conversation = await Conversation.findById(conversationId);
+
+            if (!conversation) {
+                return callback?.({
+                    success: false,
+                    message: 'Conversation not found'
+                });
+            }
+
+            const userId = socket.userId.toString();
+
+            const isParticipant =
+                conversation.student.toString() === userId ||
+                conversation.tutor.toString() === userId;
+
+            if (!isParticipant) {
+                return callback?.({
+                    success: false,
+                    message: 'Access denied'
+                });
+            }
+
+            // Require the sender to join the authorized room first
+            if (!socket.rooms.has(`conversation:${conversationId}`)) {
+                return callback?.({
+                    success: false,
+                    message: 'Join the conversation first'
+                });
+            }
+
+            const message = await Message.create({
+                conversation: conversationId,
+                sender: socket.userId,
+                content: content.trim()
+            });
+
+            await Conversation.findByIdAndUpdate(conversationId, {
+                lastMessageAt: new Date()
+            });
+
+            const savedMessage = await Message.findById(message._id)
+                .populate('sender', 'name');
+
+            io.to(`conversation:${conversationId}`).emit(
+                'message:new',
+                savedMessage
+            );
+
+            callback?.({
+                success: true,
+                message: savedMessage
+            });
+        } catch (error) {
+            console.error('Send message error:', error);
+
+            callback?.({
+                success: false,
+                message: 'Could not send message'
+            });
+        }
+    });
+
+    socket.on('disconnect', () => {
+        console.log('User disconnected:', socket.userId);
+    });
+});
+
+// Start backend
+const startServer = async ({
+    port = process.env.PORT || 3000,
+    host
+} = {}) => {
     await connectDB();
     await Notification.createIndexes();
+
     return new Promise((resolve, reject) => {
-        const server = app.listen(port, host, () => {
-            server.removeListener('error', reject);
-            resolve(server);
+        httpServer.once('error', reject);
+
+        httpServer.listen(port, host, () => {
+            httpServer.removeListener('error', reject);
+
+            console.log(
+                `Backend running on http://localhost:${httpServer.address().port}`
+            );
+
+            resolve(httpServer);
         });
-        server.once('error', reject);
     });
 };
 
 if (require.main === module) {
-    startServer()
-        .then(server => console.log(`Backend running on http://localhost:${server.address().port}`))
-        .catch(() => {
-            console.error('Failed to initialize or start the backend.');
-            process.exit(1);
-        });
+    startServer().catch((error) => {
+        console.error('Failed to initialize or start backend:', error);
+        process.exit(1);
+    });
 }
 
-module.exports = { startServer };
- 
+module.exports = { startServer, app, io };
+

@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { requestMySessions, sendBookingMutation } from '../services/bookingMutation';
@@ -162,8 +163,11 @@ function MySessions() {
 
       {feedback && <p className="session-success">{feedback}</p>}
       {error && <p className="session-error">{error}</p>}
+
       {needsRefresh && (
-        <button type="button" disabled={actionLoading} onClick={retrySessionRefresh}>Refresh My Sessions</button>
+        <button type="button" disabled={actionLoading} onClick={retrySessionRefresh}>
+          Refresh My Sessions
+        </button>
       )}
 
       {sessions.length === 0 ? (
@@ -197,6 +201,7 @@ function MySessions() {
               <p>Subject: {session.listing?.subject || 'N/A'}</p>
               <p>Tutor: {session.listing?.tutor?.name || 'Unknown'}</p>
               <p>Date: {new Date(session.scheduledAt).toLocaleString()}</p>
+
               <p>
                 Status:{' '}
                 <span
@@ -205,6 +210,16 @@ function MySessions() {
                   {session.status}
                 </span>
               </p>
+
+              {/* Open the conversation for this tutoring request */}
+              <div style={{ marginTop: '12px' }}>
+                <Link
+                  to={`/chat/${session._id}`}
+                  className="message-button"
+                >
+                  Message Tutor
+                </Link>
+              </div>
 
               {isEligibleStatus && !isUpcoming && (
                 <p className="session-note">
@@ -225,12 +240,14 @@ function MySessions() {
                           <label htmlFor={`slot-select-${session._id}`}>
                             Choose a new time slot:
                           </label>
+
                           <select
                             id={`slot-select-${session._id}`}
                             value={selectedSlotId}
                             onChange={(e) => setSelectedSlotId(e.target.value)}
                           >
                             <option value="">-- Select a time slot --</option>
+
                             {otherSlots.map((slot) => (
                               <option key={slot._id} value={slot._id}>
                                 {new Date(slot.startsAt).toLocaleString()} -{' '}
@@ -238,6 +255,7 @@ function MySessions() {
                               </option>
                             ))}
                           </select>
+
                           <button
                             type="button"
                             className="confirm-button"
@@ -248,6 +266,7 @@ function MySessions() {
                           </button>
                         </>
                       )}
+
                       <button
                         type="button"
                         className="close-button"
@@ -272,6 +291,7 @@ function MySessions() {
                       >
                         Reschedule
                       </button>
+
                       <button
                         type="button"
                         className="cancel-button"
@@ -280,6 +300,7 @@ function MySessions() {
                       >
                         Cancel Session
                       </button>
+
                       {!isListingActive && (
                         <span className="session-note">
                           Listing is inactive — rescheduling is disabled.
@@ -306,3 +327,4 @@ function MySessions() {
 }
 
 export default MySessions;
+

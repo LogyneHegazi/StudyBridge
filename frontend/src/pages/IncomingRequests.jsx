@@ -1,14 +1,18 @@
+
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import './IncomingRequests.css';
 
 const requestsUrl = 'http://localhost:3000/api/session-requests';
 const statuses = ['All', 'Pending', 'Accepted', 'Rejected', 'Completed', 'Cancelled'];
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
 const actions = {
     Accepted: { label: 'Accept', progress: 'Accepting…', className: 'accept-button' },
     Rejected: { label: 'Reject', progress: 'Rejecting…', className: 'reject-button' },
     Completed: { label: 'Mark as Completed', progress: 'Completing…', className: 'complete-button' }
 };
+
 const readClock = () => Date.now();
 
 function getSchedule(request) {
@@ -19,34 +23,47 @@ function getSchedule(request) {
 
 function unavailableReason(request, now) {
     const { start, end, verified } = getSchedule(request);
+
     if (!verified) {
         return 'The scheduled time could not be verified.';
     }
+
     if (request.status === 'Pending' && now >= start) {
         return 'The scheduled start has passed. You can still reject this request.';
     }
+
     if (request.status === 'Accepted' && now < end) {
         return 'You can mark this session as completed once it ends.';
     }
+
     return '';
 }
 
 function useScheduleClock(requests, now, setNow) {
     useEffect(() => {
         let next = Infinity;
+
         for (const request of requests) {
             const { start, end, verified } = getSchedule(request);
             const boundary = request.status === 'Pending' ? start : end;
+
             if (verified && ['Pending', 'Accepted'].includes(request.status) && boundary > now) {
                 next = Math.min(next, boundary);
             }
         }
 
         if (!Number.isFinite(next)) return;
+
         const syncTime = () => setNow(Date.now());
-        const timer = window.setTimeout(syncTime, Math.max(0, Math.min(next - Date.now(), 2_147_483_647)));
+
+        const timer = window.setTimeout(
+            syncTime,
+            Math.max(0, Math.min(next - Date.now(), 2_147_483_647))
+        );
+
         window.addEventListener('focus', syncTime);
         document.addEventListener('visibilitychange', syncTime);
+
         return () => {
             window.clearTimeout(timer);
             window.removeEventListener('focus', syncTime);
@@ -78,6 +95,7 @@ function RequestCard({ request, now, busy, operation, onUpdate }) {
     function actionButton(status, unavailable = false) {
         const action = actions[status];
         const running = operation?.id === request._id && operation.status === status;
+
         return (
             <button
                 type="button"
@@ -101,11 +119,23 @@ function RequestCard({ request, now, busy, operation, onUpdate }) {
             <p>Scheduled start: {Number.isFinite(start) ? dateFormat.format(start) : 'Unavailable'}</p>
             <p>Scheduled end: {verified ? dateFormat.format(end) : 'Unavailable'}</p>
             <p>Message: {request.message || 'No message'}</p>
+
             <span className={`request-status ${request.status?.toLowerCase() ?? ''}`}>
                 {request.status || 'Unknown'}
             </span>
 
+            {/* Open the conversation with this student */}
+            <div style={{ marginTop: '12px', marginBottom: '12px' }}>
+                <Link
+                    to={`/chat/${request._id}`}
+                    className="message-button"
+                >
+                    Message Student
+                </Link>
+            </div>
+
             {warning && <p id={warningId} className="request-warning">{warning}</p>}
+
             {(canReject || canComplete) && (
                 <div className="request-actions">
                     {canReject && actionButton('Accepted', Boolean(blocker))}
@@ -127,6 +157,7 @@ function IncomingRequests() {
     const [error, setError] = useState('');
     const [refreshError, setRefreshError] = useState('');
     const [message, setMessage] = useState('');
+
     const activeOperation = useRef(null);
     const token = localStorage.getItem('token');
 
@@ -134,27 +165,36 @@ function IncomingRequests() {
 
     const loadRequests = useCallback(async (controller, afterUpdate = false) => {
         setRefreshError('');
+
         let problem = 'Could not reload incoming requests. Use Refresh Requests to try again.';
+
         try {
             const response = await fetch(`${requestsUrl}/incoming`, {
                 headers: { Authorization: `Bearer ${token}` },
                 signal: controller.signal,
                 cache: 'no-store'
             });
+
             if (!response.ok) {
                 if ([401, 403].includes(response.status) && activeOperation.current === controller) {
                     setRequests([]);
                 }
+
                 if (response.status === 401) problem = responseError(401);
                 if (response.status === 403) problem = 'You are not authorized to view incoming requests.';
+
                 throw new Error(problem);
             }
+
             const data = await response.json();
+
             if (!Array.isArray(data.requests)) throw new Error(problem);
             if (activeOperation.current !== controller) return false;
+
             setRequests(data.requests);
             setNow(Date.now());
             setNeedsRefresh(false);
+
             return true;
         } catch {
             if (activeOperation.current === controller) {
@@ -163,16 +203,21 @@ function IncomingRequests() {
                     ? `The latest request state could not be verified. ${problem}`
                     : problem);
             }
+
             return false;
         }
     }, [token]);
 
     const refresh = useCallback(async () => {
         if (activeOperation.current) return;
+
         const controller = new AbortController();
         activeOperation.current = controller;
+
         setOperation({ type: 'refresh' });
+
         await loadRequests(controller);
+
         if (activeOperation.current === controller) {
             activeOperation.current = null;
             setOperation(null);
@@ -182,6 +227,7 @@ function IncomingRequests() {
 
     useEffect(() => {
         refresh();
+
         return () => {
             const controller = activeOperation.current;
             activeOperation.current = null;
@@ -191,7 +237,9 @@ function IncomingRequests() {
 
     async function updateStatus(request, status) {
         if (activeOperation.current || needsRefresh) return;
+
         const clickedAt = readClock();
+
         if (status !== 'Rejected' && unavailableReason(request, clickedAt)) {
             setNow(clickedAt);
             return;
@@ -199,6 +247,7 @@ function IncomingRequests() {
 
         const controller = new AbortController();
         activeOperation.current = controller;
+
         setOperation({ type: 'update', id: request._id, status });
         setError('');
         setMessage('');
@@ -218,7 +267,9 @@ function IncomingRequests() {
                 }),
                 signal: controller.signal
             });
+
             const data = await response.json().catch(() => null);
+
             if (activeOperation.current !== controller) return;
 
             if (response.ok && data?.request?.status === status) {
@@ -226,7 +277,11 @@ function IncomingRequests() {
                 await loadRequests(controller, true);
             } else if ([400, 401, 403, 404, 409].includes(response.status)) {
                 setError(responseError(response.status, data?.message));
-                if ([400, 404, 409].includes(response.status)) await loadRequests(controller, true);
+
+                if ([400, 404, 409].includes(response.status)) {
+                    await loadRequests(controller, true);
+                }
+
                 if (response.status === 401) {
                     setRequests([]);
                     setNeedsRefresh(true);
@@ -236,7 +291,10 @@ function IncomingRequests() {
             }
         } catch {
             if (activeOperation.current === controller) {
-                await reconcileUncertainUpdate(controller, 'The connection was interrupted and the booking update could not be confirmed.');
+                await reconcileUncertainUpdate(
+                    controller,
+                    'The connection was interrupted and the booking update could not be confirmed.'
+                );
             }
         } finally {
             if (activeOperation.current === controller) {
@@ -248,14 +306,18 @@ function IncomingRequests() {
 
     async function reconcileUncertainUpdate(controller, explanation) {
         setError(explanation);
+
         const refreshed = await loadRequests(controller, true);
+
         if (refreshed && activeOperation.current === controller) {
             setError(`${explanation} The dashboard was refreshed. Review the current status before taking another action.`);
         }
     }
 
     const busy = Boolean(operation);
-    const filteredRequests = requests.filter(request => filter === 'All' || request.status === filter);
+    const filteredRequests = requests.filter(
+        request => filter === 'All' || request.status === filter
+    );
 
     return (
         <div className="incoming-requests">
@@ -278,17 +340,31 @@ function IncomingRequests() {
             <div className="request-toolbar">
                 <div className="request-filter">
                     <label htmlFor="status-filter">Filter by status:</label>
-                    <select id="status-filter" value={filter} onChange={event => setFilter(event.target.value)}>
+                    <select
+                        id="status-filter"
+                        value={filter}
+                        onChange={event => setFilter(event.target.value)}
+                    >
                         {statuses.map(status => <option key={status}>{status}</option>)}
                     </select>
                 </div>
-                <button type="button" className="refresh-button" disabled={busy} onClick={refresh}>
+
+                <button
+                    type="button"
+                    className="refresh-button"
+                    disabled={busy}
+                    onClick={refresh}
+                >
                     {operation?.type === 'refresh' && !loading ? 'Refreshing…' : 'Refresh Requests'}
                 </button>
             </div>
 
             {loading && <p role="status">Loading requests...</p>}
-            {!loading && !needsRefresh && filteredRequests.length === 0 && <p>No incoming requests found.</p>}
+
+            {!loading && !needsRefresh && filteredRequests.length === 0 && (
+                <p>No incoming requests found.</p>
+            )}
+
             {filteredRequests.map(request => (
                 <RequestCard
                     key={request._id}
@@ -304,3 +380,4 @@ function IncomingRequests() {
 }
 
 export default IncomingRequests;
+

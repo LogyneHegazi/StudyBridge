@@ -20,14 +20,16 @@ import WriteReview from './pages/WriteReview';
 import BrowseListings from './pages/BrowseListings';
 import MySessions from './pages/MySessions';
 import Notifications from './pages/Notifications';
+import IncomingRequests from './pages/IncomingRequests';
+import Chat from './pages/Chat';
 
 import './App.css';
 
-import IncomingRequests from './pages/IncomingRequests';
-
 function readStoredUser() {
     try {
-        return localStorage.getItem('token') ? JSON.parse(localStorage.getItem('user')) : null;
+        return localStorage.getItem('token')
+            ? JSON.parse(localStorage.getItem('user'))
+            : null;
     } catch {
         return null;
     }
@@ -55,14 +57,16 @@ function App() {
                 setUser(readStoredUser());
             }
         }
+
         window.addEventListener('storage', syncStoredUser);
+
         return () => window.removeEventListener('storage', syncStoredUser);
     }, []);
 
-    // When the app opens, ask the backend if the saved token is still valid.
-    // If the token expired (401), log the user out so they can log in again.
+    // Check whether the saved token is still valid.
     useEffect(() => {
         const token = localStorage.getItem('token');
+
         if (!token) {
             return;
         }
@@ -76,7 +80,7 @@ function App() {
                 }
             })
             .catch(() => {
-                // Server not reachable: keep the user logged in for now
+                // Server not reachable: keep the user logged in for now.
             });
     }, []);
 
@@ -170,7 +174,7 @@ function App() {
                 />
 
                 <Route
-                path="/incoming-requests"
+                    path="/incoming-requests"
                     element={
                         <ProtectedRoute user={user}>
                             <IncomingRequests />
@@ -178,10 +182,24 @@ function App() {
                     }
                 />
 
+                {/* Real-time messaging */}
+                <Route
+                    path="/chat/:sessionRequestId"
+                    element={
+                        <ProtectedRoute user={user}>
+                            <Chat />
+                        </ProtectedRoute>
+                    }
+                />
             </Routes>
         </BrowserRouter>
     );
-    return <NotificationProvider key={token} token={token}>{app}</NotificationProvider>;
+
+    return (
+        <NotificationProvider key={token} token={token}>
+            {app}
+        </NotificationProvider>
+    );
 }
 
 export default App;
