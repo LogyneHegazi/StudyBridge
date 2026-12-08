@@ -10,15 +10,20 @@ const createToken = (userId) => {
 // POST /api/auth/register
 const register = async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const { name, email, password } = req.body || {};
 
     if (!name || !email || !password) {
       return res.status(400).json({ message: 'Name, email and password are required' });
     }
 
+    // All three must be text: not a number, a list or an object
+    if (typeof name !== 'string' || typeof email !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({ message: 'Name, email and password must be text' });
+    }
+
     // Remove extra spaces and make the email lowercase
-    const cleanName = String(name).trim();
-    const cleanEmail = String(email).trim().toLowerCase();
+    const cleanName = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
 
     if (cleanName === '') {
       return res.status(400).json({ message: 'Name cannot be empty' });
@@ -30,7 +35,7 @@ const register = async (req, res) => {
       return res.status(400).json({ message: 'Please enter a valid email' });
     }
 
-    if (String(password).length < 6) {
+    if (password.length < 6) {
       return res.status(400).json({ message: 'Password must be at least 6 characters' });
     }
 
@@ -54,53 +59,62 @@ const register = async (req, res) => {
     if (error.code === 11000) {
       return res.status(400).json({ message: 'This email is already registered' });
     }
+    // The real error is printed in the backend terminal, never sent to the user
+    console.error('Register error:', error);
     res.status(500).json({ message: 'Something went wrong, please try again' });
   }
 };
 
 // POST /api/auth/login
 const login = async (req, res) => {
-    try {
-      const { email, password } = req.body;
-  
-      if (!email || !password) {
-        return res.status(400).json({ message: 'Email and password are required' });
-      }
-  
-      const cleanEmail = String(email).trim().toLowerCase();
+  try {
+    const { email, password } = req.body || {};
 
-      const user = await User.findOne({ email: cleanEmail }).select('+password');
-      if (!user) {
-        return res.status(401).json({ message: 'Invalid email or password' });
-      }
-  
-      const isMatch = await bcrypt.compare(password, user.password);
-      if (!isMatch) {
-        return res.status(401).json({ message: 'Invalid email or password' });
-      }
-  
-      const token = createToken(user._id);
-  
-      res.status(200).json({
-        token,
-        user: { id: user._id, name: user.name, email: user.email }
-      });
-    } catch (error) {
-      res.status(500).json({ message: error.message });
+    if (!email || !password) {
+      return res.status(400).json({ message: 'Email and password are required' });
     }
-  };
-  
- // GET /api/auth/me  (needs a token)
+
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      return res.status(400).json({ message: 'Email and password must be text' });
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+
+    const user = await User.findOne({ email: cleanEmail }).select('+password');
+    if (!user) {
+      return res.status(401).json({ message: 'Invalid email or password' });
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password);
+    if (!isMatch) {
+      return res.status(401).json({ message: 'Invalid email or password' });
+    }
+
+    const token = createToken(user._id);
+
+    res.status(200).json({
+      token,
+      user: { id: user._id, name: user.name, email: user.email }
+    });
+  } catch (error) {
+    console.error('Login error:', error);
+    res.status(500).json({ message: 'Something went wrong, please try again' });
+  }
+};
+
+// GET /api/auth/me  (needs a token)
 const getMe = async (req, res) => {
-    try {
-      const user = await User.findById(req.user.id);
-      if (!user) {
-        return res.status(404).json({ message: 'User not found' });
-      }
-      res.status(200).json({ user: { id: user._id, name: user.name, email: user.email } });
-    } catch (error) {
-      res.status(500).json({ message: error.message });
+  try {
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      // The token is fine but the account no longer exists: log in again
+      return res.status(401).json({ message: 'Please log in again' });
     }
-  };
-  
-  module.exports = { register, login, getMe };
+    res.status(200).json({ user: { id: user._id, name: user.name, email: user.email } });
+  } catch (error) {
+    console.error('Get me error:', error);
+    res.status(500).json({ message: 'Something went wrong, please try again' });
+  }
+};
+
+module.exports = { register, login, getMe };

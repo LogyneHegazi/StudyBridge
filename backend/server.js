@@ -15,6 +15,7 @@ const tutoringListingRoutes = require('./routes/tutoringListingRoutes');
 const sessionRequestRoutes = require('./routes/sessionRequestRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const messageRoutes = require('./routes/messageRoutes');
+const profileRoutes = require('./routes/profileRoutes');
 
 const { Notification } = require('./models/Notification');
 const Conversation = require('./models/Conversation');
@@ -37,6 +38,7 @@ app.use('/api/listings', tutoringListingRoutes);
 app.use('/api/session-requests', sessionRequestRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/messages', messageRoutes);
+app.use('/api/profiles', profileRoutes);
 
 // HTTP server
 const httpServer = http.createServer(app);
