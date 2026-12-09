@@ -4,6 +4,7 @@ const TutoringListing = require('../models/TutoringListing');
 const { eventTypes } = require('../models/Notification');
 const notificationService = require('../services/notificationService');
 const calendarSyncService = require('../services/calendarSyncService');
+const paymentService = require('../services/paymentService');
 const bookingProtection = require('../services/bookingProtection');
 const { BookingError, findExactSlotReservation, getBookingInterval, isValidInterval } = bookingProtection;
 
@@ -99,7 +100,8 @@ async function createSessionRequest(req, res) {
                     slotId: slot._id,
                     scheduledAt: slot.startsAt,
                     scheduledEndAt: slot.endsAt,
-                    message: message?.trim() || ''
+                    message: message?.trim() || '',
+                    price: listing.price ?? 0
                 });
 
                 await booking.save({ session });
@@ -321,9 +323,23 @@ async function cancelSessionRequest(req, res) {
             console.error('Calendar sync after cancellation failed:', err.message);
         });
 
+        // Paid session: full refund 24h+ before the start, no refund after that
+        const refund = sessionRequest.price > 0
+            ? await paymentService.handleBookingClosed({
+                sessionRequestId: sessionRequest._id,
+                reason: 'student_cancelled',
+                scheduledAt: sessionRequest.scheduledAt
+            })
+            : null;
+
         res.status(200).json({
-            message: 'Session cancelled successfully.',
-            sessionRequest
+            message: refund?.refunded
+                ? 'Session cancelled. Your payment will be refunded in full.'
+                : refund?.policy === 'late_cancellation'
+                    ? 'Session cancelled. It was less than 24 hours before the start, so the payment is not refunded.'
+                    : 'Session cancelled successfully.',
+            sessionRequest,
+            ...(refund && refund.policy !== 'no_payment' && { refund })
         });
     } catch (error) {
         sendBookingError(res, error, 'Server error while cancelling session.');
