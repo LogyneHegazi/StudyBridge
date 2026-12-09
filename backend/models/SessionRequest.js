@@ -33,6 +33,14 @@ const sessionRequestSchema = new mongoose.Schema({
     default: ''
   },
 
+  // Price copied from the listing when the session is requested (0 = free).
+  // Later price changes on the listing do not change what this student pays.
+  price: {
+    type: Number,
+    min: 0,
+    default: 0
+  },
+
   status: {
     type: String,
     enum: ['Pending', 'Accepted', 'Rejected', 'Cancelled', 'Completed'],
