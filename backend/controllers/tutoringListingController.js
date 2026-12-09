@@ -1,4 +1,5 @@
 const TutoringListing = require('../models/TutoringListing');
+const { parsePrice } = require('../services/paymentService');
 // Validate tutoring listing information
 const validateListing = (data) => {
 
@@ -12,6 +13,12 @@ const validateListing = (data) => {
     // Check session mode
     if (!['Online', 'OnCampus'].includes(mode)) {
         return 'Mode must be Online or OnCampus.';
+    }
+
+    // Check price (optional: missing means free)
+    const priceCheck = parsePrice(data.price);
+    if (priceCheck.error) {
+        return priceCheck.error;
     }
 
     // Check available slots
@@ -68,6 +75,7 @@ const createListing = async (req, res) => {
             subject: subject.trim(),
             description: description.trim(),
             mode,
+            price: parsePrice(req.body.price).price,
             availableSlots: availableSlots.map(slot => ({
                 startsAt: new Date(slot.startsAt),
                 endsAt: new Date(slot.endsAt)
@@ -149,6 +157,8 @@ const updateListing = async (req, res) => {
                 subject: subject.trim(),
                 description: description.trim(),
                 mode,
+                // Only change the price when the form sends one
+                ...(req.body.price !== undefined && { price: parsePrice(req.body.price).price }),
                 availableSlots: availableSlots.map(slot => ({
                     startsAt: new Date(slot.startsAt),
                     endsAt: new Date(slot.endsAt)
