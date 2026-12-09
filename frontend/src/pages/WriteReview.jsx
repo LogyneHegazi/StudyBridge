@@ -7,7 +7,8 @@ import { authHeader } from '../services/auth';
 import './Reviews.css';
 
 export default function WriteReview() {
-    const { sessionId, tutorId } = useParams();
+    // The tutor is worked out by the server from the booking, so only the session id is sent
+    const { sessionId } = useParams();
     const { state } = useLocation();
     const [error, setError] = useState('');
     const [pending, setPending] = useState(false);
@@ -23,7 +24,7 @@ export default function WriteReview() {
             const response = await fetch('http://localhost:3000/api/reviews', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...authHeader() },
-                body: JSON.stringify({ sessionRequest: sessionId, tutor: tutorId, rating, comment }),
+                body: JSON.stringify({ sessionRequest: sessionId, rating, comment: comment.trim() }),
             });
             const data = await response.json();
             if (!response.ok) throw new Error(data.message || 'Could not submit your review.');
