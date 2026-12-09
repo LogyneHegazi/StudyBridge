@@ -28,3 +28,4 @@
 .review-star input:focus-visible + span { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .review-rating-text { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; color: var(--color-dark-purple); }
 .review-rating > .review-rating-text { margin-block-start: var(--space-2); }
+.review-form-error { margin: 0; color: var(--color-error); font-size: var(--font-small); }
