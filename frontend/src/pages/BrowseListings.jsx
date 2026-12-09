@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { requestMySessions, sendBookingMutation } from '../services/bookingMutation';
+import PriceTag from '../components/payments/PriceTag';
+import RatingSummary from '../components/payments/RatingSummary';
+import { formatPrice } from '../services/paymentService';
 
 import { ListingMode, TutorAvatar } from '../components/listings/ListingMeta';
 import Alert from '../components/ui/Alert';
@@ -23,6 +26,7 @@ function BrowseListings() {
   const [confirmedSlots, setConfirmedSlots] = useState({});
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('All');
+  const [ratings, setRatings] = useState({});
 
 
   useEffect(() => {
@@ -46,6 +50,15 @@ function BrowseListings() {
         }
 
         setListings(data.listings || []);
+
+        // Average rating of every tutor on the page (public, no login needed)
+        const tutorIds = [...new Set((data.listings || []).map(listing => listing.tutor?._id).filter(Boolean))];
+        if (tutorIds.length) {
+          fetch(`http://localhost:3000/api/reviews/summaries?tutorIds=${tutorIds.join(',')}`)
+            .then(res => (res.ok ? res.json() : { summaries: {} }))
+            .then(result => setRatings(result.summaries || {}))
+            .catch(() => {});
+        }
       } catch (err) {
         setError(err.message);
       } finally {
@@ -197,11 +210,13 @@ function BrowseListings() {
                     <div className="listing-meta">
                       <span className="listing-subject">{listing.subject}</span>
                       <ListingMode mode={listing.mode} />
+                      <PriceTag price={listing.price} />
                     </div>
                     <h2>{listing.title}</h2>
                     <div className="listing-tutor">
                       <TutorAvatar name={listing.tutor?.name} />
                       {listing.tutor?._id ? <Link to={`/tutors/${listing.tutor._id}`}>{tutorName}</Link> : <span>{tutorName}</span>}
+                      <RatingSummary summary={ratings[listing.tutor?._id]} />
                     </div>
                   </header>
                   <p className="listing-description">{listing.description}</p>
@@ -224,6 +239,11 @@ function BrowseListings() {
                       <textarea rows="2" value={messages[id] || ''}
                         onChange={event => setMessages(previous => ({ ...previous, [id]: event.target.value }))} />
                     </FormField>
+                    {listing.price > 0 && (
+                      <p className="payment-note">
+                        Price: {formatPrice(listing.price)} per session. You pay online after the tutor accepts. Nothing is charged now.
+                      </p>
+                    )}
                     <button type="button" className="ui-button" onClick={() => handleRequest(id)} disabled={!slots.length || busy}>
                       {submitting[id] ? 'Submitting…' : 'Request Session'}
                     </button>
