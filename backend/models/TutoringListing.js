@@ -29,6 +29,13 @@ const tutoringListingSchema = new mongoose.Schema({
         required: true
     },
 
+    // Price per session in EGP. 0 means the session is free.
+    price: {
+        type: Number,
+        min: 0,
+        default: 0
+    },
+
     availableSlots: [{
         startsAt: {
             type: Date,
