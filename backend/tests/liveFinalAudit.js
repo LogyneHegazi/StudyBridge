@@ -348,7 +348,7 @@ async function main(){
                 assert.equal(db.databaseName,name);
                 assert.notEqual(db.databaseName,client.db().databaseName);
                 assert.ok(await marker.findOne({_id:tag}));
-                const allowed=['phase8_marker','users','tutoringlistings','sessionrequests','tutorbookingguards','notifications','reviews'];
+                const allowed=['phase8_marker','users','tutoringlistings','sessionrequests','tutorbookingguards','notifications','reviews','conversations','messages'];
                 const collections=await db.listCollections({},{nameOnly:true}).toArray();
                 assert.ok(collections.every(c=>allowed.includes(c.name)));
                 for(const c of collections.filter(c=>c.name!=='phase8_marker'))await db.collection(c.name).drop();
