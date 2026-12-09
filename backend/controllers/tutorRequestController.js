@@ -5,6 +5,7 @@ const bookingProtection = require('../services/bookingProtection');
 const { eventTypes } = require('../models/Notification');
 const notificationService = require('../services/notificationService');
 const calendarSyncService = require('../services/calendarSyncService');
+const paymentService = require('../services/paymentService');
 const { BookingError, getBookingInterval, getOriginalSlot } = bookingProtection;
 
 const requestStatuses = SessionRequest.schema.path('status').enumValues;
@@ -72,9 +73,15 @@ async function updateRequestStatus(req, res) {
             console.error('Calendar sync after status update failed:', err.message);
         });
 
+        // A rejected session that was already paid (e.g. after a reschedule) is refunded in full
+        const refund = status === 'Rejected' && request.price > 0
+            ? await paymentService.handleBookingClosed({ sessionRequestId: request._id, reason: 'tutor_rejected' })
+            : undefined;
+
         res.status(200).json({
             message: `Request ${status.toLowerCase()} successfully.`,
-            request
+            request,
+            ...(refund && refund.policy !== 'no_payment' && { refund })
         });
     } catch (error) {
         if (error instanceof BookingError) {
@@ -116,6 +123,9 @@ async function applyStatusChange(action, session) {
     }
     if (status === 'Completed' && interval.endsAt.getTime() > Date.now()) {
         throw new BookingError(409, 'This session cannot be completed before its scheduled end time.');
+    }
+    if (status === 'Completed' && !await paymentService.isPaidOrFree(request, session)) {
+        throw new BookingError(409, 'The student has not paid for this session yet.');
     }
     if (status === 'Accepted') {
         if (!request.listing.isActive) {
