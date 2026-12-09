@@ -15,6 +15,7 @@ function CreateListing() {
         subject: '',
         description: '',
         mode: 'Online',
+        price: 0,
         availableSlots: [
             {
                 startsAt: '',
@@ -118,6 +119,7 @@ function CreateListing() {
                 subject: '',
                 description: '',
                 mode: 'Online',
+                price: 0,
                 availableSlots: [
                     {
                         startsAt: '',
