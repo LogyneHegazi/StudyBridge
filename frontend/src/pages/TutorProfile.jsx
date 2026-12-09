@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { authHeader, handleExpiredLogin } from '../services/auth';
 import TutorReviews from '../components/TutorReviews';
+import PriceTag from '../components/payments/PriceTag';
 import { ListingMode, TutorAvatar } from '../components/listings/ListingMeta';
 import PageHeader from '../components/ui/PageHeader';
 import PageState from '../components/ui/PageState';
@@ -97,6 +98,7 @@ export default function TutorProfile() {
                                 <div className="listing-meta">
                                     <span className="listing-subject">{listing.subject}</span>
                                     <ListingMode mode={listing.mode} />
+                                    <PriceTag price={listing.price} />
                                 </div>
                                 <h3>{listing.title}</h3>
                                 <p className="listing-description">{listing.description}</p>
