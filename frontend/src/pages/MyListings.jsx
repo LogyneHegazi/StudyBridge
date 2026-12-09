@@ -15,6 +15,7 @@ import Icon from '../components/ui/Icon';
 import PageHeader from '../components/ui/PageHeader';
 import PageState from '../components/ui/PageState';
 import StatusBadge from '../components/ui/StatusBadge';
+import PriceTag from '../components/payments/PriceTag';
 import './Listings.css';
 
 function formatDateTime(date) {
@@ -88,7 +89,7 @@ export default function MyListings() {
 
     async function saveChanges(event) {
         event.preventDefault();
-        const { _id, title, subject, description, mode, availableSlots } = editForm;
+        const { _id, title, subject, description, mode, price, availableSlots } = editForm;
 
         if (!title.trim() || !subject.trim() || !description.trim()) {
             setNotice({ tone: 'error', text: 'Please complete all required fields.' });
@@ -109,6 +110,7 @@ export default function MyListings() {
                 subject,
                 description,
                 mode,
+                price: price ?? 0,
                 // The edit endpoint already receives date-only slot objects.
                 availableSlots: availableSlots.map(({ startsAt, endsAt }) => ({ startsAt, endsAt })),
             });
@@ -194,6 +196,7 @@ export default function MyListings() {
                                                     <StatusBadge status={listing.isActive ? 'Active' : 'Inactive'} />
                                                     <span className="listing-subject">{listing.subject}</span>
                                                     <ListingMode mode={listing.mode} />
+                                                    <PriceTag price={listing.price} />
                                                 </div>
                                                 <h2>{listing.title}</h2>
                                             </header>
