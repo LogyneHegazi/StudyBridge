@@ -15,7 +15,7 @@
 | Nour Elgazzar | 16008393 | T5 | gazzar807 |
 | Ziad Riad | 16005560 | T5 | ziad2244 |
 | Yuanna Boules | 16001627 | T5 |yuanna-boules |
-| Mira Mahmoud | 16008795 | T5 | miraafandy |
+| Mira Mahmoud | 16008795 | T5 | miraafandy24-crypto |
 | Sama Ashraf | 16003695 | T5 | sama2325 |
 | Logyne Hegazi | 17005452 | T8 | Logynehegazi |
 
@@ -83,8 +83,8 @@ const reviewSchema = new mongoose.Schema({
   sessionRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'SessionRequest', required: true, unique: true },
   student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   tutor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  rating: { type: Number, required: true, min: 1, max: 5 },
-  comment: { type: String, required: true }
+  rating: { type: Number, required: true, min: 1, max: 5 }, // whole numbers only
+  comment: { type: String, required: true, trim: true, maxlength: 1000 }
 }, { timestamps: true });
 ```
 
@@ -122,6 +122,42 @@ const sessionRequestSchema = new mongoose.Schema({
 }, { timestamps: true });
 ```
 
+### Payment
+
+```js
+const paymentSchema = new mongoose.Schema({
+  sessionRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'SessionRequest', required: true, unique: true },
+  student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  tutor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  amount: { type: Number, required: true },   // in piastres: 150 EGP = 15000
+  currency: { type: String, required: true }, // 'egp'
+  provider: { type: String, enum: ['stripe'], default: 'stripe' },
+  status: { type: String, enum: ['Pending', 'Paid', 'RefundPending', 'Refunded', 'RefundFailed'], default: 'Pending' },
+  checkoutSessionId: String, paymentIntentId: String, paidAt: Date,
+  refundId: String, refundReason: String, refundedAt: Date
+}, { timestamps: true });
+```
+
+`TutoringListing` and `SessionRequest` also have a `price` field (EGP, `0` = free). The booking keeps the price it had when it was requested.
+
+### Reviews and payments: the rules
+
+**Reviews (UC6).** A student can review a session only if the session exists, is their own and has the status `Completed`. The tutor is read from the booked listing, never from the browser. One review per session: a unique index also blocks two submissions sent at the same moment. Ratings are whole numbers from 1 to 5 and comments cannot be empty. Only the author can edit or delete a review. Tutor profiles show all reviews and the average rating. Listing cards show the average rating.
+
+**Payments.** Stripe Checkout in test mode (sandbox). Students type card details on Stripe's own page, so this app never sees or stores card numbers.
+
+- A tutor sets a price per session on the listing: `0` for free, or 30 to 10,000 EGP.
+- Students see the price before they request a session. They pay after the tutor accepts and before the session starts.
+- The server takes the amount from the booking, and checks with Stripe that the payment succeeded and that the amount and currency match before it marks the payment `Paid`.
+- Each session can have only one payment. Clicking Pay twice reopens the same checkout page. A second payment for the same session is refunded automatically.
+- A tutor can mark a paid session `Completed` only after it is paid.
+- Student cancels 24 hours or more before the start: full refund. Less than 24 hours: no refund.
+- Tutor rejects a session that was already paid (for example after a reschedule): full refund.
+- A payment that arrives after the session was cancelled or rejected is refunded.
+- Stripe keys live only in `backend/.env`, which git ignores. Live keys are refused.
+
+To try a payment, use Stripe's test card `4242 4242 4242 4242` with any future expiry date and any CVC. For the webhook in development, run `stripe listen --forward-to localhost:3000/api/payments/webhook` and put the `whsec_...` it prints in `STRIPE_WEBHOOK_SECRET`.
+
 ## 6. Run it locally
 
 > Leave this section as it is until Submission 2 (Thursday 10 December 2026,
@@ -142,6 +178,10 @@ The API runs on http://localhost:3000.
 |---|---|
 | `MONGODB_URI` | The connection string of your MongoDB Atlas database |
 | `JWT_SECRET` | Any long random text, used to sign login tokens |
+| `STRIPE_SECRET_KEY` | Stripe test-mode secret key (`sk_test_...`) from dashboard.stripe.com/test/apikeys |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret of the Stripe webhook (`whsec_...`) |
+| `STRIPE_CURRENCY` | Payment currency, default `egp` |
+| `FRONTEND_URL` | Where Stripe sends students back after paying, e.g. http://localhost:5173 |
 | [Any other variable] | [What it is] |
 
 ### Front end
