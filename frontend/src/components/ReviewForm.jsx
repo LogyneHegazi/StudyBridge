@@ -10,10 +10,22 @@ export default function ReviewForm({
     const id = useId();
     const [rating, setRating] = useState(initialRating);
     const [comment, setComment] = useState(initialComment);
+    const [formError, setFormError] = useState('');
 
     function handleSubmit(event) {
         event.preventDefault();
-        if (!pending) onSubmit(Number(rating), comment);
+        if (pending) return;
+        // Same rules as the server: whole number 1-5, and a comment that is not just spaces
+        if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+            setFormError('Please choose a rating from 1 to 5 stars.');
+            return;
+        }
+        if (!comment.trim()) {
+            setFormError('Please write a comment.');
+            return;
+        }
+        setFormError('');
+        onSubmit(rating, comment.trim());
     }
 
     return (
@@ -37,8 +49,9 @@ export default function ReviewForm({
             </fieldset>
             <FormField label="Review comment" help="Share what worked well or what could improve.">
                 <textarea value={comment} onChange={event => setComment(event.target.value)}
-                    rows="5" required disabled={pending} />
+                    rows="5" maxLength={1000} required disabled={pending} />
             </FormField>
+            {formError && <p className="review-form-error" role="alert">{formError}</p>}
             <div className="ui-actions">
                 <button type="submit" className="ui-button" disabled={pending}>{pending ? 'Saving review…' : buttonText}</button>
                 {onCancel && <button type="button" className="ui-button ui-button--outline" disabled={pending} onClick={onCancel}>Cancel</button>}
