@@ -21,6 +21,10 @@ export default function ListingFields({ values, onChange }) {
                     <option value="OnCampus">On Campus</option>
                 </select>
             </FormField>
+            <FormField label="Price per session (EGP)" help="Leave 0 for a free session. Paid sessions: 30 to 10,000 EGP.">
+                <input name="price" type="number" min="0" max="10000" step="0.01" inputMode="decimal"
+                    value={values.price ?? 0} onChange={onChange} />
+            </FormField>
         </fieldset>
     );
 }
