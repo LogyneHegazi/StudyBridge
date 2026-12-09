@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import PageState from './ui/PageState';
 import Rating from './ui/Rating';
+import '../pages/TutorProfile.css';
 
 export default function TutorReviews({ tutorId }) {
     const [result, setResult] = useState(null);
@@ -13,7 +14,7 @@ export default function TutorReviews({ tutorId }) {
                 if (!response.ok) throw new Error('Could not load reviews for this tutor.');
                 const data = await response.json();
                 if (!Array.isArray(data.reviews)) throw new Error('Could not load reviews for this tutor.');
-                if (!controller.signal.aborted) setResult({ tutorId, reviews: data.reviews });
+                if (!controller.signal.aborted) setResult({ tutorId, reviews: data.reviews, summary: data.summary });
             })
             .catch(() => {
                 if (!controller.signal.aborted) setResult({ tutorId, error: true });
@@ -24,9 +25,13 @@ export default function TutorReviews({ tutorId }) {
 
     const current = result?.tutorId === tutorId ? result : null;
     const reviews = current?.reviews ?? [];
-    const average = reviews.length
-        ? (reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length).toFixed(1)
-        : null;
+    // The server works out the average; fall back to counting here if it is missing
+    const count = current?.summary?.count ?? reviews.length;
+    const average = current?.summary?.average != null
+        ? current.summary.average.toFixed(1)
+        : reviews.length
+            ? (reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length).toFixed(1)
+            : null;
 
     return (
         <section className="tutor-reviews">
@@ -41,7 +46,7 @@ export default function TutorReviews({ tutorId }) {
                     <p className="tutor-review-summary">
                         <span className="tutor-rating" aria-hidden="true">★</span>
                         <strong>{average} out of 5</strong>
-                        <span>from {reviews.length} {reviews.length === 1 ? 'review' : 'reviews'}</span>
+                        <span>from {count} {count === 1 ? 'review' : 'reviews'}</span>
                     </p>
                     <ul className="tutor-review-list">
                         {reviews.map(review => (
