@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 
-import Header from './components/Header';
+import AppLayout from './components/layout/AppLayout';
 import NotificationProvider from './components/NotificationProvider';
 import ProtectedRoute from './components/ProtectedRoute';
 
@@ -26,7 +26,6 @@ import TutorProfile from './pages/TutorProfile';
 
 import { getSavedUser, saveLogin, clearLogin, authHeader, handleExpiredLogin } from './services/auth';
 
-import './App.css';
 
 function App() {
     // Who is logged in. getSavedUser() also clears a broken or half saved login
@@ -79,122 +78,122 @@ function App() {
 
     const app = (
         <BrowserRouter>
-            <Header user={user} onLogout={handleLogout} />
+            <AppLayout user={user} onLogout={handleLogout}>
+                <Routes>
+                    <Route path="/" element={<Home user={user} />} />
 
-            <Routes>
-                <Route path="/" element={<Home />} />
+                    <Route
+                        path="/register"
+                        element={<Register onLogin={handleLogin} />}
+                    />
 
-                <Route
-                    path="/register"
-                    element={<Register onLogin={handleLogin} />}
-                />
+                    <Route
+                        path="/login"
+                        element={<Login onLogin={handleLogin} />}
+                    />
 
-                <Route
-                    path="/login"
-                    element={<Login onLogin={handleLogin} />}
-                />
+                    <Route
+                        path="/profile"
+                        element={
+                            <ProtectedRoute user={user}>
+                                <Profile />
+                            </ProtectedRoute>
+                        }
+                    />
 
-                <Route
-                    path="/profile"
-                    element={
-                        <ProtectedRoute user={user}>
-                            <Profile />
-                        </ProtectedRoute>
-                    }
-                />
+                    <Route
+                        path="/create-listing"
+                        element={
+                            <ProtectedRoute user={user}>
+                                <CreateListing />
+                            </ProtectedRoute>
+                        }
+                    />
 
-                <Route
-                    path="/create-listing"
-                    element={
-                        <ProtectedRoute user={user}>
-                            <CreateListing />
-                        </ProtectedRoute>
-                    }
-                />
+                    <Route
+                        path="/my-listings"
+                        element={
+                            <ProtectedRoute user={user}>
+                                <MyListings />
+                            </ProtectedRoute>
+                        }
+                    />
 
-                <Route
-                    path="/my-listings"
-                    element={
-                        <ProtectedRoute user={user}>
-                            <MyListings />
-                        </ProtectedRoute>
-                    }
-                />
+                    <Route
+                        path="/browse-listings"
+                        element={
+                            <ProtectedRoute user={user}>
+                                <BrowseListings />
+                            </ProtectedRoute>
+                        }
+                    />
 
-                <Route
-                    path="/browse-listings"
-                    element={
-                        <ProtectedRoute user={user}>
-                            <BrowseListings />
-                        </ProtectedRoute>
-                    }
-                />
+                    <Route
+                        path="/my-sessions"
+                        element={
+                            <ProtectedRoute user={user}>
+                                <MySessions />
+                            </ProtectedRoute>
+                        }
+                    />
 
-                <Route
-                    path="/my-sessions"
-                    element={
-                        <ProtectedRoute user={user}>
-                            <MySessions />
-                        </ProtectedRoute>
-                    }
-                />
+                    <Route
+                        path="/my-reviews"
+                        element={
+                            <ProtectedRoute user={user}>
+                                <MyReviews />
+                            </ProtectedRoute>
+                        }
+                    />
 
-                <Route
-                    path="/my-reviews"
-                    element={
-                        <ProtectedRoute user={user}>
-                            <MyReviews />
-                        </ProtectedRoute>
-                    }
-                />
+                    <Route
+                        path="/notifications"
+                        element={
+                            <ProtectedRoute user={user}>
+                                <Notifications />
+                            </ProtectedRoute>
+                        }
+                    />
 
-                <Route
-                    path="/notifications"
-                    element={
-                        <ProtectedRoute user={user}>
-                            <Notifications />
-                        </ProtectedRoute>
-                    }
-                />
+                    <Route
+                        path="/review/:sessionId/:tutorId"
+                        element={
+                            <ProtectedRoute user={user}>
+                                <WriteReview />
+                            </ProtectedRoute>
+                        }
+                    />
 
-                <Route
-                    path="/review/:sessionId/:tutorId"
-                    element={
-                        <ProtectedRoute user={user}>
-                            <WriteReview />
-                        </ProtectedRoute>
-                    }
-                />
+                    <Route
+                        path="/incoming-requests"
+                        element={
+                            <ProtectedRoute user={user}>
+                                <IncomingRequests />
+                            </ProtectedRoute>
+                        }
+                    />
 
-                <Route
-                    path="/incoming-requests"
-                    element={
-                        <ProtectedRoute user={user}>
-                            <IncomingRequests />
-                        </ProtectedRoute>
-                    }
-                />
+                    {/* Public tutor profile, opened from a listing */}
+                    <Route
+                        path="/tutors/:id"
+                        element={
+                            <ProtectedRoute user={user}>
+                                <TutorProfile />
+                            </ProtectedRoute>
+                        }
+                    />
 
-                {/* Public tutor profile, opened from a listing */}
-                <Route
-                    path="/tutors/:id"
-                    element={
-                        <ProtectedRoute user={user}>
-                            <TutorProfile />
-                        </ProtectedRoute>
-                    }
-                />
-
-                {/* Real-time messaging */}
-                <Route
-                    path="/chat/:sessionRequestId"
-                    element={
-                        <ProtectedRoute user={user}>
-                            <Chat />
-                        </ProtectedRoute>
-                    }
-                />
-            </Routes>
+                    {/* Real-time messaging */}
+                    <Route
+                        path="/chat/:sessionRequestId"
+                        element={
+                            <ProtectedRoute user={user}>
+                                <Chat />
+                            </ProtectedRoute>
+                        }
+                    />
+                </Routes>
+            </AppLayout>
         </BrowserRouter>
     );
 

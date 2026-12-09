@@ -1,0 +1,18 @@
+.profile-page { max-inline-size: 70rem; margin-inline: auto; }
+.profile-page > .ui-page-header p { color: #656C79; }
+.profile-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--space-4); align-items: start; }
+.profile-identity { border-block-start: 3px solid var(--color-primary); }
+.profile-identity .listing-avatar { inline-size: 4.5rem; block-size: 4.5rem; font-size: 1.4rem; }
+.profile-identity h2 { margin: var(--space-3) 0 var(--space-1); }
+.profile-email { color: var(--color-muted); }
+.profile-identity dl { display: grid; gap: var(--space-3); padding-block: var(--space-4); border-block-start: 1px solid var(--color-border); }
+.profile-identity dt { color: var(--color-muted); font-size: var(--font-small); }
+.profile-identity dd { margin: 0; font-weight: var(--weight-semibold); }
+.profile-form, .profile-form fieldset { display: grid; gap: var(--space-4); min-inline-size: 0; }
+.profile-form { gap: var(--space-6); }
+.profile-form fieldset { margin: 0; padding: 0; border: 0; }
+.profile-form legend { margin-block-end: var(--space-3); padding: 0; color: var(--color-dark-purple); font-weight: var(--weight-bold); font-size: 1.125rem; }
+.profile-academic-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+@media (max-width: 43rem) {
+    .profile-layout, .profile-academic-fields { grid-template-columns: minmax(0, 1fr); }
+}

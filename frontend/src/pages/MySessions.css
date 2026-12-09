@@ -1,136 +1,33 @@
-.my-sessions {
-    max-width: 900px;
-    margin: 30px auto;
-    padding: 20px;
-    text-align: left;
-}
-
-.my-sessions .session-card {
-    border: 1px solid #aaa;
-    border-radius: 10px;
-    padding: 20px;
-    margin-bottom: 15px;
-    overflow-wrap: anywhere;
-}
-
-.my-sessions .request-status {
-    display: inline-block;
-    padding: 6px 14px;
-    border-radius: 20px;
-    font-weight: bold;
-}
-
-.my-sessions .pending {
-    background: #fef3c7;
-    color: #92400e;
-}
-
-.my-sessions .accepted {
-    background: #dbeafe;
-    color: #1d4ed8;
-}
-
-.my-sessions .rejected {
-    background: #fee2e2;
-    color: #b91c1c;
-}
-
-.my-sessions .completed {
-    background: #dcfce7;
-    color: #166534;
-}
-
-.my-sessions .cancelled {
-    background: #e5e7eb;
-    color: #374151;
-}
-
-.my-sessions .session-actions {
+.booking-calendar {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    margin-top: 15px;
-}
-
-.my-sessions .session-actions button {
-    padding: 8px 16px;
-    border: none;
-    border-radius: 6px;
-    color: white;
-    cursor: pointer;
-}
-
-.my-sessions .session-actions button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-}
-
-.my-sessions .reschedule-button {
-    background: #2563eb;
-}
-
-.my-sessions .confirm-button {
-    background: #15803d;
-}
-
-.my-sessions .cancel-button {
-    background: #dc2626;
-}
-
-.my-sessions .close-button {
-    background: #6b7280;
-}
-
-.my-sessions select {
-    padding: 8px 12px;
-    border-radius: 6px;
-}
-
-.my-sessions .session-error {
-    color: #dc2626;
-}
-
-.my-sessions .session-success {
-    color: #16a34a;
-}
-
-.my-sessions .session-note {
-    color: #6b7280;
-    font-size: 0.9rem;
-    margin-top: 8px;
-}
-
-.my-sessions .calendar-banner {
-    display: flex;
-    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 12px;
-    border: 1px solid #d1d5db;
-    border-radius: 10px;
-    padding: 14px 18px;
-    margin-bottom: 18px;
-}
-
-.my-sessions .calendar-banner button,
-.my-sessions .sync-button {
-    padding: 6px 12px;
-    border: none;
-    border-radius: 6px;
-    color: white;
-    background: #2563eb;
-    cursor: pointer;
-}
-
-.my-sessions .calendar-banner .close-button {
-    background: #6b7280;
-}
-
-.my-sessions .calendar-session-status {
-    display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    margin-top: 8px;
+    gap: var(--space-3);
+    margin-block-end: var(--space-4);
+}
+.booking-calendar-status {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    min-inline-size: 0;
+}
+.booking-calendar-status h2, .booking-calendar-status p { margin: 0; }
+.booking-calendar-status h2 { font-size: 1.125rem; margin-block-end: var(--space-1); }
+.booking-calendar-status svg { color: var(--color-primary); }
+.booking-calendar-status p { color: var(--color-muted); }
+.booking-calendar-session {
+    display: grid;
+    gap: var(--space-2);
+    justify-items: start;
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--color-border);
+}
+.booking-reschedule {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
 }

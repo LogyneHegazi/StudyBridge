@@ -1,485 +1,235 @@
 import { useState, useEffect } from 'react';
-
+import { Link } from 'react-router-dom';
 import {
     getMyListings,
-    updateListing as updateListingAPI,
-    deactivateListing as deactivateListingAPI,
-    reactivateListing as reactivateListingAPI,
-    deleteListing as deleteListingAPI
+    updateListing,
+    deactivateListing,
+    reactivateListing,
+    deleteListing,
 } from '../services/listingService';
+import AvailabilityFields from '../components/listings/AvailabilityFields';
+import ListingFields from '../components/listings/ListingFields';
+import { ListingMode } from '../components/listings/ListingMeta';
+import Alert from '../components/ui/Alert';
+import Icon from '../components/ui/Icon';
+import PageHeader from '../components/ui/PageHeader';
+import PageState from '../components/ui/PageState';
+import StatusBadge from '../components/ui/StatusBadge';
+import './Listings.css';
 
-function MyListings() {
+function formatDateTime(date) {
+    const value = new Date(date);
+    const offset = value.getTimezoneOffset();
+    return new Date(value.getTime() - offset * 60000).toISOString().slice(0, 16);
+}
 
-    // Store listings retrieved from MongoDB
+export default function MyListings() {
     const [listings, setListings] = useState([]);
-
-    // Track loading state
     const [loading, setLoading] = useState(true);
-
-    // Store error messages
     const [error, setError] = useState('');
-
-    // Store the ID of the listing being edited
-    const [editingId, setEditingId] = useState(null);
-
-    // Store the edited information
+    const [notice, setNotice] = useState(null);
     const [editForm, setEditForm] = useState(null);
 
-    // Convert dates to the format required by datetime-local
-    const formatDateTime = (date) => {
-        const d = new Date(date);
-
-        const offset = d.getTimezoneOffset();
-        return new Date(d.getTime() - offset * 60000)
-            .toISOString()
-            .slice(0, 16);
-    };
-
-    // Retrieve the tutor's listings when the page loads
     useEffect(() => {
-
-        const fetchListings = async () => {
-            try {
-                setLoading(true);
-                setError('');
-
-                const data = await getMyListings();
-
-                setListings(data.listings);
-
-            } catch (error) {
-                setError(error.message);
-
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchListings();
-
+        getMyListings()
+            .then(data => setListings(data.listings))
+            .catch(error => setError(error.message))
+            .finally(() => setLoading(false));
     }, []);
 
-    // Open the editing form
-    const handleEdit = (listing) => {
-        setEditingId(listing._id);
-
+    function handleEdit(listing) {
+        setNotice(null);
         setEditForm({
             ...listing,
             availableSlots: listing.availableSlots.map(slot => ({
+                ...slot,
                 startsAt: formatDateTime(slot.startsAt),
-                endsAt: formatDateTime(slot.endsAt)
-            }))
+                endsAt: formatDateTime(slot.endsAt),
+            })),
         });
-    };
-
-    // Handle normal input changes
-    const handleEditChange = (e) => {
-        const { name, value } = e.target;
-
-        setEditForm({
-            ...editForm,
-            [name]: value
-        });
-    };
-
-    // Handle time slot changes
-    const handleSlotChange = (index, e) => {
-        const { name, value } = e.target;
-
-        const updatedSlots = editForm.availableSlots.map((slot, i) =>
-            i === index ? { ...slot, [name]: value } : slot
-        );
-
-        setEditForm({
-            ...editForm,
-            availableSlots: updatedSlots
-        });
-    };
-
-    // Add another time slot
-    const addSlot = () => {
-        setEditForm({
-            ...editForm,
-            availableSlots: [
-                ...editForm.availableSlots,
-                { startsAt: '', endsAt: '' }
-            ]
-        });
-    };
-
-    // Remove a time slot
-    const removeSlot = (index) => {
-        setEditForm({
-            ...editForm,
-            availableSlots: editForm.availableSlots.filter(
-                (_, i) => i !== index
-            )
-        });
-    };
-
-   // Save the edited listing to MongoDB
-const saveChanges = async (e) => {
-    e.preventDefault();
-
-    // Validate required fields
-    if (
-        !editForm.title.trim() ||
-        !editForm.subject.trim() ||
-        !editForm.description.trim()
-    ) {
-        alert('Please complete all required fields.');
-        return;
     }
 
-    // Check that at least one time slot exists
-    if (editForm.availableSlots.length === 0) {
-        alert('At least one time slot is required.');
-        return;
+    function changeField(event) {
+        const { name, value } = event.target;
+        setEditForm(previous => ({ ...previous, [name]: value }));
     }
 
-    // Validate time slots
-    const invalidSlot = editForm.availableSlots.some(slot =>
-        !slot.startsAt ||
-        !slot.endsAt ||
-        new Date(slot.endsAt) <= new Date(slot.startsAt)
-    );
-
-    if (invalidSlot) {
-        alert('Please check your available time slots.');
-        return;
+    function changeSlot(index, event) {
+        const { name, value } = event.target;
+        setEditForm(previous => ({
+            ...previous,
+            availableSlots: previous.availableSlots.map((slot, position) =>
+                position === index ? { ...slot, [name]: value } : slot),
+        }));
     }
 
-    try {
+    function addSlot() {
+        setEditForm(previous => ({
+            ...previous,
+            availableSlots: [...previous.availableSlots, { startsAt: '', endsAt: '' }],
+        }));
+    }
 
-        // Send updated information to the backend
-        const data = await updateListingAPI(editingId, {
-            title: editForm.title,
-            subject: editForm.subject,
-            description: editForm.description,
-            mode: editForm.mode,
-            availableSlots: editForm.availableSlots
-        });
+    function removeSlot(index) {
+        setEditForm(previous => ({
+            ...previous,
+            availableSlots: previous.availableSlots.filter((_, position) => position !== index),
+        }));
+    }
 
-        setListings(previousListings =>
-    previousListings.map(listing =>
-        listing._id === editingId
-            ? data.listing
-            : listing
-    )
-);
-
-        setEditingId(null);
+    function cancelEdit() {
         setEditForm(null);
-
-        alert('Listing updated successfully!');
-
-    } catch (error) {
-
-        alert(error.message);
-
-    }
-};
-    // Cancel editing
-    const cancelEdit = () => {
-        setEditingId(null);
-        setEditForm(null);
-    };
-
-   // Deactivate a listing in MongoDB
-const deactivateListing = async (id) => {
-    try {
-
-        const data = await deactivateListingAPI(id);
-
-        setListings(listings.map(listing =>
-            listing._id === id
-                ? data.listing
-                : listing
-        ));
-
-        alert('Listing deactivated successfully!');
-
-    } catch (error) {
-
-        alert(error.message);
-
-    }
-};
-
-    // Reactivate a listing in MongoDB
-const reactivateListing = async (id) => {
-    try {
-
-        const data = await reactivateListingAPI(id);
-
-        setListings(listings.map(listing =>
-            listing._id === id
-                ? data.listing
-                : listing
-        ));
-
-        alert('Listing reactivated successfully!');
-
-    } catch (error) {
-
-        alert(error.message);
-
-    }
-};
-
- // Delete a listing from MongoDB
-const deleteListing = async (id) => {
-
-    const confirmed = window.confirm(
-        'Are you sure you want to delete this listing?'
-    );
-
-    if (!confirmed) {
-        return;
+        setNotice(null);
     }
 
-    try {
-
-        // Send delete request to the backend
-        await deleteListingAPI(id);
-
-        // Remove the listing from the displayed list
-        setListings(listings.filter(listing => listing._id !== id));
-
-        alert('Tutoring listing deleted successfully!');
-
-    } catch (error) {
-
-        alert(error.message);
-
+    function replaceListing(id, nextListing) {
+        setListings(previous => previous.map(listing => listing._id === id ? nextListing : listing));
     }
-};
+
+    async function saveChanges(event) {
+        event.preventDefault();
+        const { _id, title, subject, description, mode, availableSlots } = editForm;
+
+        if (!title.trim() || !subject.trim() || !description.trim()) {
+            setNotice({ tone: 'error', text: 'Please complete all required fields.' });
+            return;
+        }
+        if (!availableSlots.length) {
+            setNotice({ tone: 'error', text: 'At least one time slot is required.' });
+            return;
+        }
+        if (availableSlots.some(slot => !slot.startsAt || !slot.endsAt || new Date(slot.endsAt) <= new Date(slot.startsAt))) {
+            setNotice({ tone: 'error', text: 'Please check your available time slots.' });
+            return;
+        }
+
+        try {
+            const data = await updateListing(_id, {
+                title,
+                subject,
+                description,
+                mode,
+                // The edit endpoint already receives date-only slot objects.
+                availableSlots: availableSlots.map(({ startsAt, endsAt }) => ({ startsAt, endsAt })),
+            });
+            replaceListing(_id, data.listing);
+            setEditForm(previous => previous?._id === _id ? null : previous);
+            setNotice({ tone: 'success', text: 'Listing updated successfully!' });
+        } catch (error) {
+            setNotice({ tone: 'error', text: error.message });
+        }
+    }
+
+    async function changeStatus(listing) {
+        try {
+            const data = listing.isActive
+                ? await deactivateListing(listing._id)
+                : await reactivateListing(listing._id);
+            replaceListing(listing._id, data.listing);
+            setNotice({
+                tone: 'success',
+                text: listing.isActive ? 'Listing deactivated successfully!' : 'Listing reactivated successfully!',
+            });
+        } catch (error) {
+            setNotice({ tone: 'error', text: error.message });
+        }
+    }
+
+    async function removeListing(id) {
+        if (!window.confirm('Are you sure you want to delete this listing?')) return;
+        try {
+            await deleteListing(id);
+            setListings(previous => previous.filter(listing => listing._id !== id));
+            setNotice({ tone: 'success', text: 'Tutoring listing deleted successfully!' });
+        } catch (error) {
+            setNotice({ tone: 'error', text: error.message });
+        }
+    }
+
+    const activeCount = listings.filter(listing => listing.isActive).length;
 
     return (
-        <div className="my-listings">
-
-            {loading && <p>Loading your listings...</p>}
-
-            {error && <p className="error-message">{error}</p>}
-
-            <h1>My Tutoring Listings</h1>
-
-            <p>Manage your tutoring services and availability.</p>
-
-            {!loading && !error && listings.length === 0 ? (
-
-                <p>You haven't created any tutoring listings yet.</p>
-
-            ) : (
-
-                !loading && !error && (
-                    <div className="listings-container">
-
-                        {listings.map(listing => (
-
-                            <div className="listing-card" key={listing._id}>
-
-                                {editingId === listing._id ? (
-
-                                    // EDITING FORM
-                                    <form onSubmit={saveChanges}>
-
-                                        <h3>Edit Listing</h3>
-
-                                        <label>Listing Title</label>
-                                        <input
-                                            type="text"
-                                            name="title"
-                                            value={editForm.title}
-                                            onChange={handleEditChange}
-                                            required
-                                        />
-
-                                        <label>Subject</label>
-                                        <input
-                                            type="text"
-                                            name="subject"
-                                            value={editForm.subject}
-                                            onChange={handleEditChange}
-                                            required
-                                        />
-
-                                        <label>Description</label>
-                                        <textarea
-                                            name="description"
-                                            value={editForm.description}
-                                            onChange={handleEditChange}
-                                            required
-                                        />
-
-                                        <label>Session Mode</label>
-                                        <select
-                                            name="mode"
-                                            value={editForm.mode}
-                                            onChange={handleEditChange}
-                                        >
-                                            <option value="Online">Online</option>
-                                            <option value="OnCampus">On Campus</option>
-                                        </select>
-
-                                        <h4>Available Time Slots</h4>
-
-                                        {editForm.availableSlots.map((slot, index) => (
-
-                                            <div key={index} className="edit-slot">
-
-                                                <label>Start Time</label>
-                                                <input
-                                                    type="datetime-local"
-                                                    name="startsAt"
-                                                    value={slot.startsAt}
-                                                    onChange={(e) =>
-                                                        handleSlotChange(index, e)
-                                                    }
-                                                    required
-                                                />
-
-                                                <label>End Time</label>
-                                                <input
-                                                    type="datetime-local"
-                                                    name="endsAt"
-                                                    value={slot.endsAt}
-                                                    onChange={(e) =>
-                                                        handleSlotChange(index, e)
-                                                    }
-                                                    required
-                                                />
-
-                                                {editForm.availableSlots.length > 1 && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => removeSlot(index)}
-                                                    >
-                                                        Remove Slot
-                                                    </button>
-                                                )}
-
-                                            </div>
-
-                                        ))}
-
-                                        <button type="button" onClick={addSlot}>
-                                            + Add Another Slot
-                                        </button>
-
-                                        <div className="listing-actions">
-
-                                            <button type="submit">
-                                                Save Changes
-                                            </button>
-
-                                            <button
-                                                type="button"
-                                                onClick={cancelEdit}
-                                            >
-                                                Cancel
-                                            </button>
-
-                                        </div>
-
-                                    </form>
-
-                                ) : (
-
-                                    // NORMAL LISTING CARD
-                                    <>
-
-                                        <div className="listing-header">
-
-                                            <h3>{listing.title}</h3>
-
-                                            <span className={
-                                                listing.isActive
-                                                    ? 'status active'
-                                                    : 'status inactive'
-                                            }>
-                                                {listing.isActive ? 'Active' : 'Inactive'}
-                                            </span>
-
-                                        </div>
-
-                                        <p>
-                                            <strong>Subject:</strong> {listing.subject}
-                                        </p>
-
-                                        <p>
-                                            <strong>Description:</strong> {listing.description}
-                                        </p>
-
-                                        <p>
-                                            <strong>Mode:</strong>{' '}
-                                            {listing.mode === 'OnCampus'
-                                                ? 'On Campus'
-                                                : 'Online'}
-                                        </p>
-
-                                        <h4>Available Time Slots</h4>
-
-                                        {listing.availableSlots.map((slot, index) => (
-
-                                            <p key={index}>
-                                                {new Date(slot.startsAt).toLocaleString()}
-                                                {' - '}
-                                                {new Date(slot.endsAt).toLocaleString()}
-                                            </p>
-
-                                        ))}
-
-                                        <div className="listing-actions">
-
-                                            <button
-                                                onClick={() => handleEdit(listing)}
-                                            >
-                                                Edit
-                                            </button>
-
-                                            {listing.isActive ? (
-
-                                                <button
-                                                    onClick={() => deactivateListing(listing._id)}
-                                                >
-                                                    Deactivate
-                                                </button>
-
-                                            ) : (
-
-                                                <button
-                                                    className="reactivate-button"
-                                                    onClick={() => reactivateListing(listing._id)}
-                                                >
-                                                    Reactivate
-                                                </button>
-
-                                            )}
-
-                                            <button
-                                                className="delete-button"
-                                                onClick={() => deleteListing(listing._id)}
-                                            >
-                                                Delete
-                                            </button>
-
-                                        </div>
-
-                                    </>
-
-                                )}
-
-                            </div>
-
-                        ))}
-
+        <div className="listing-page listing-management">
+            <PageHeader title="My Tutoring Listings" description="Manage your tutoring offers and availability."
+                actions={<Link className="ui-button" to="/create-listing"><Icon name="add" />Create Listing</Link>} />
+            {notice && !editForm && <Alert tone={notice.tone}>{notice.text}</Alert>}
+            {loading && <PageState kind="loading" title="Loading your listings…" />}
+            {error && <PageState kind="error" title="Could not load your listings" description={error} />}
+            {!loading && !error && (
+                <>
+                    <div className="ui-panel listing-summary" aria-label="Listing counts">
+                        <p><strong>{listings.length}</strong> total</p>
+                        <p><strong>{activeCount}</strong> active</p>
+                        <p><strong>{listings.length - activeCount}</strong> inactive</p>
                     </div>
-                )
+                    {!listings.length && <PageState title="You haven’t created any listings yet"
+                        description="Create a listing to share a subject and set your availability." />}
+                    <div className="market-grid">
+                        {listings.map(listing => {
+                            const editing = editForm?._id === listing._id;
+                            const slots = listing.availableSlots;
+                            return (
+                                <article className={`ui-card market-card managed-listing${editing ? ' managed-listing--editing' : ''}`}
+                                    key={listing._id}>
+                                    {editing ? (
+                                        <>
+                                            <h2>Edit Listing</h2>
+                                            <form className="listing-form" onSubmit={saveChanges}>
+                                                <ListingFields values={editForm} onChange={changeField} />
+                                                <AvailabilityFields slots={editForm.availableSlots} onChange={changeSlot}
+                                                    onAdd={addSlot} onRemove={removeSlot} />
+                                                {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+                                                <div className="ui-actions">
+                                                    <button type="submit" className="ui-button">Save Changes</button>
+                                                    <button type="button" className="ui-button ui-button--outline" onClick={cancelEdit}>
+                                                        Cancel Editing
+                                                    </button>
+                                                </div>
+                                            </form>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <header>
+                                                <div className="listing-meta">
+                                                    <StatusBadge status={listing.isActive ? 'Active' : 'Inactive'} />
+                                                    <span className="listing-subject">{listing.subject}</span>
+                                                    <ListingMode mode={listing.mode} />
+                                                </div>
+                                                <h2>{listing.title}</h2>
+                                            </header>
+                                            <p className="listing-description">{listing.description}</p>
+                                            <section className="listing-slots">
+                                                <h3>Availability</h3>
+                                                {slots.length ? (
+                                                    <ul>
+                                                        {slots.map((slot, index) => (
+                                                            <li key={slot._id ?? index}>
+                                                                <Icon name="calendar" />
+                                                                <span>{new Date(slot.startsAt).toLocaleString()} – {new Date(slot.endsAt).toLocaleString()}</span>
+                                                            </li>
+                                                        ))}
+                                                    </ul>
+                                                ) : <p>No time slots added.</p>}
+                                            </section>
+                                            <div className="ui-actions">
+                                                <button type="button" className="ui-button ui-button--secondary" onClick={() => handleEdit(listing)}>
+                                                    Edit Listing
+                                                </button>
+                                                <button type="button" className="ui-button ui-button--outline" onClick={() => changeStatus(listing)}>
+                                                    {listing.isActive ? 'Deactivate' : 'Reactivate'}
+                                                </button>
+                                                <button type="button" className="ui-button ui-button--destructive" onClick={() => removeListing(listing._id)}>
+                                                    Delete
+                                                </button>
+                                            </div>
+                                        </>
+                                    )}
+                                </article>
+                            );
+                        })}
+                    </div>
+                </>
             )}
-
         </div>
     );
 }
-
-export default MyListings;

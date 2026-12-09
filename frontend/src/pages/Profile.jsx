@@ -1,112 +1,151 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { authHeader, handleExpiredLogin } from '../services/auth';
+import { TutorAvatar } from '../components/listings/ListingMeta';
+import Alert from '../components/ui/Alert';
+import FormField from '../components/ui/FormField';
+import PageHeader from '../components/ui/PageHeader';
+import PageState from '../components/ui/PageState';
+import './Profile.css';
 
-const API = 'http://localhost:3000/api/profiles';
+const API = 'http://localhost:3000/api/profiles/me';
 
-function Profile() {
-  // One state per form field
-  const [id, setId] = useState('');
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
-  const [university, setUniversity] = useState('');
-  const [major, setMajor] = useState('');
-  const [academicYear, setAcademicYear] = useState('');
-  const [academicBackground, setAcademicBackground] = useState('');
-  const [subjects, setSubjects] = useState(''); // typed as "Python, Statistics"
-
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-
-  // Puts the profile from the API into the form
-  function fillForm(profile) {
-    setId(profile.id);
-    setEmail(profile.email);
-    setName(profile.name);
-    setUniversity(profile.university);
-    setMajor(profile.major);
-    setAcademicYear(profile.academicYear);
-    setAcademicBackground(profile.academicBackground);
-    setSubjects(profile.subjects.join(', ')); // ["Python", "Statistics"] becomes "Python, Statistics"
-  }
-
-  // Once, when the page opens: load my profile
-  useEffect(() => {
-    fetch(`${API}/me`, { headers: authHeader() })
-      .then(async (res) => {
-        if (handleExpiredLogin(res)) return; // token expired: already sent to login
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.message);
-        fillForm(data.profile);
-      })
-      .catch((err) => setError(err.message || 'Could not reach the server'))
-      .finally(() => setLoading(false));
-  }, []);
-
-  async function handleSubmit(event) {
-    event.preventDefault(); // stop the browser from reloading the page
-    setError('');
-    setSuccess('');
-
-    try {
-      const res = await fetch(`${API}/me`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...authHeader() },
-        body: JSON.stringify({ name, university, major, academicYear, academicBackground, subjects })
-      });
-
-      if (handleExpiredLogin(res)) return;
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message); // the API's own message
-
-      fillForm(data.profile);
-      setSuccess('Your profile was saved.');
-    } catch (err) {
-      setError(err.message || 'Could not reach the server');
-    }
-  }
-
-  if (loading) return <p style={{ padding: '40px 20px' }}>Loading...</p>;
-
-  return (
-    <main style={{ padding: '40px 20px', maxWidth: '500px', margin: '0 auto', fontFamily: 'sans-serif' }}>
-      <h2>My profile</h2>
-      <p><strong>Email:</strong> {email}</p>
-
-      {id && (
-        <p>
-          <Link to={`/tutors/${id}`}>See my public tutor profile</Link>
-        </p>
-      )}
-
-      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <label htmlFor="name">Full name</label>
-        <input id="name" value={name} required maxLength={100} onChange={(e) => setName(e.target.value)} style={{ padding: '10px' }} />
-
-        <label htmlFor="university">University</label>
-        <input id="university" value={university} maxLength={100} placeholder="e.g. GIU" onChange={(e) => setUniversity(e.target.value)} style={{ padding: '10px' }} />
-
-        <label htmlFor="major">Major</label>
-        <input id="major" value={major} maxLength={100} placeholder="e.g. Business Informatics" onChange={(e) => setMajor(e.target.value)} style={{ padding: '10px' }} />
-
-        <label htmlFor="academicYear">Academic year</label>
-        <input id="academicYear" value={academicYear} maxLength={30} placeholder="e.g. 3rd year" onChange={(e) => setAcademicYear(e.target.value)} style={{ padding: '10px' }} />
-
-        <label htmlFor="academicBackground">Academic background</label>
-        <textarea id="academicBackground" value={academicBackground} maxLength={1000} rows={4} placeholder="Courses you did well in, projects, experience..." onChange={(e) => setAcademicBackground(e.target.value)} style={{ padding: '10px' }} />
-
-        <label htmlFor="subjects">Subjects I can teach (separate with commas)</label>
-        <input id="subjects" value={subjects} maxLength={500} placeholder="e.g. Python, Statistics, Accounting" onChange={(e) => setSubjects(e.target.value)} style={{ padding: '10px' }} />
-
-        {error && <p style={{ color: 'red', margin: 0 }}>{error}</p>}
-        {success && <p style={{ color: 'green', margin: 0 }}>{success}</p>}
-
-        <button type="submit" style={{ padding: '10px' }}>Save profile</button>
-      </form>
-    </main>
-  );
+function profileFields(profile) {
+    return {
+        name: profile.name ?? '',
+        university: profile.university ?? '',
+        major: profile.major ?? '',
+        academicYear: profile.academicYear ?? '',
+        academicBackground: profile.academicBackground ?? '',
+        subjects: profile.subjects?.join(', ') ?? '',
+    };
 }
 
-export default Profile;
+export default function Profile() {
+    const [profile, setProfile] = useState(null);
+    const [fields, setFields] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [pending, setPending] = useState(false);
+    const [error, setError] = useState('');
+    const [success, setSuccess] = useState('');
+    const saving = useRef(false);
+
+    function fillForm(data) {
+        setProfile(data);
+        setFields(profileFields(data));
+    }
+
+    useEffect(() => {
+        const controller = new AbortController();
+        fetch(API, { headers: authHeader(), signal: controller.signal })
+            .then(async response => {
+                if (controller.signal.aborted || handleExpiredLogin(response)) return;
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.message);
+                if (!controller.signal.aborted) fillForm(data.profile);
+            })
+            .catch(error => {
+                if (!controller.signal.aborted) setError(error.message || 'Could not load your profile.');
+            })
+            .finally(() => {
+                if (!controller.signal.aborted) setLoading(false);
+            });
+        return () => controller.abort();
+    }, []);
+
+    function changeField(event) {
+        const { name, value } = event.target;
+        setFields(previous => ({ ...previous, [name]: value }));
+    }
+
+    async function handleSubmit(event) {
+        event.preventDefault();
+        if (saving.current) return;
+        saving.current = true;
+        setPending(true);
+        setError('');
+        setSuccess('');
+
+        try {
+            const response = await fetch(API, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', ...authHeader() },
+                body: JSON.stringify(fields),
+            });
+            if (handleExpiredLogin(response)) return;
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.message);
+            fillForm(data.profile);
+            setSuccess('Your profile was saved.');
+        } catch (error) {
+            setError(error.message || 'Could not reach the server.');
+        } finally {
+            saving.current = false;
+            setPending(false);
+        }
+    }
+
+    return (
+        <div className="profile-page">
+            <PageHeader title="My Profile" description="Manage the account and academic details you share on Study Bridge." />
+            {loading && <PageState kind="loading" title="Loading your profile…" />}
+            {!loading && !profile && <PageState kind="error" title="Profile unavailable" description={error} />}
+            {profile && fields && (
+                <div className="profile-layout">
+                    <aside className="ui-card profile-identity" aria-label="Profile overview">
+                        <TutorAvatar name={profile.name} />
+                        <h2>{profile.name}</h2>
+                        <p className="profile-email">{profile.email}</p>
+                        <dl>
+                            <div><dt>University</dt><dd>{profile.university || 'Not added yet'}</dd></div>
+                            <div><dt>Major</dt><dd>{profile.major || 'Not added yet'}</dd></div>
+                            <div><dt>Academic year</dt><dd>{profile.academicYear || 'Not added yet'}</dd></div>
+                        </dl>
+                        {profile.id && <Link className="ui-button ui-button--secondary" to={`/tutors/${profile.id}`}>
+                            Preview tutor profile
+                        </Link>}
+                    </aside>
+                    <form className="ui-card profile-form" onSubmit={handleSubmit}>
+                        <fieldset disabled={pending}>
+                            <legend>Personal information</legend>
+                            <FormField label="Full name">
+                                <input name="name" autoComplete="name" value={fields.name} maxLength={100} required onChange={changeField} />
+                            </FormField>
+                        </fieldset>
+                        <fieldset disabled={pending}>
+                            <legend>Academic information</legend>
+                            <div className="profile-academic-fields">
+                                <FormField label="University">
+                                    <input name="university" value={fields.university} maxLength={100} onChange={changeField} />
+                                </FormField>
+                                <FormField label="Major">
+                                    <input name="major" value={fields.major} maxLength={100} onChange={changeField} />
+                                </FormField>
+                            </div>
+                            <FormField label="Academic year">
+                                <input name="academicYear" value={fields.academicYear} maxLength={30} onChange={changeField} />
+                            </FormField>
+                            <FormField label="Academic background" help="Mention relevant courses, projects, or experience.">
+                                <textarea name="academicBackground" value={fields.academicBackground} maxLength={1000}
+                                    rows="4" onChange={changeField} />
+                            </FormField>
+                        </fieldset>
+                        <fieldset disabled={pending}>
+                            <legend>Teaching information</legend>
+                            <FormField label="Subjects I can teach" help="Enter up to 10 subjects separated by commas.">
+                                <input name="subjects" value={fields.subjects} maxLength={500} onChange={changeField} />
+                            </FormField>
+                        </fieldset>
+                        {error && <Alert tone="error">{error}</Alert>}
+                        {success && <Alert tone="success">{success}</Alert>}
+                        <div className="ui-actions">
+                            <button type="submit" className="ui-button" disabled={pending}>
+                                {pending ? 'Saving…' : 'Save Changes'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+        </div>
+    );
+}

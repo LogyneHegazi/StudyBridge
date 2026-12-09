@@ -1,6 +1,11 @@
-
 import { createListing } from '../services/listingService';
 import { useState } from 'react';
+
+import AvailabilityFields from '../components/listings/AvailabilityFields';
+import ListingFields from '../components/listings/ListingFields';
+import Alert from '../components/ui/Alert';
+import PageHeader from '../components/ui/PageHeader';
+import './Listings.css';
 
 function CreateListing() {
 
@@ -19,7 +24,8 @@ function CreateListing() {
     });
 
     // Store success and error messages
-    const [message, setMessage] = useState('');
+    const [message, setMessage] = useState(null);
+    const [submitting, setSubmitting] = useState(false);
 
     // Handle normal input changes
     const handleChange = (e) => {
@@ -69,7 +75,8 @@ function CreateListing() {
     // Submit the listing to MongoDB
     const handleSubmit = async (e) => {
         e.preventDefault();
-        setMessage('');
+        if (submitting) return;
+        setMessage(null);
 
         // Validate required fields
         if (
@@ -77,13 +84,13 @@ function CreateListing() {
             !formData.subject.trim() ||
             !formData.description.trim()
         ) {
-            setMessage('Please complete all required fields.');
+            setMessage({ tone: 'error', text: 'Please complete all required fields.' });
             return;
         }
-         if (formData.availableSlots.length === 0) {
-            setMessage('Please add at least one available time slot.');
+        if (formData.availableSlots.length === 0) {
+            setMessage({ tone: 'error', text: 'Please add at least one available time slot.' });
             return;
-}
+        }
         // Validate time slots
         const invalidSlot = formData.availableSlots.some(slot =>
             !slot.startsAt ||
@@ -92,17 +99,18 @@ function CreateListing() {
         );
 
         if (invalidSlot) {
-            setMessage('Please check your available time slots.');
+            setMessage({ tone: 'error', text: 'Please check your available time slots.' });
             return;
         }
 
+        setSubmitting(true);
         try {
 
             // Send listing information to the backend
             await createListing(formData);
 
             // Display success message
-            setMessage('Your tutoring listing was created successfully!');
+            setMessage({ tone: 'success', text: 'Your tutoring listing was created successfully!' });
 
             // Clear the form after successful submission
             setFormData({
@@ -121,110 +129,27 @@ function CreateListing() {
         } catch (error) {
 
             // Display error message
-            setMessage(error.message);
-
+            setMessage({ tone: 'error', text: error.message });
+        } finally {
+            setSubmitting(false);
         }
     };
 
     return (
-        <div className="create-listing">
-
-            <h1>Create a Tutoring Listing</h1>
-
-            <p>Share your knowledge and help other students.</p>
-
-            <form onSubmit={handleSubmit}>
-
-                <label>Listing Title</label>
-                <input
-                    type="text"
-                    name="title"
-                    value={formData.title}
-                    onChange={handleChange}
-                    placeholder="e.g. Python Programming Tutoring"
-                    required
-                />
-
-                <label>Subject</label>
-                <input
-                    type="text"
-                    name="subject"
-                    value={formData.subject}
-                    onChange={handleChange}
-                    placeholder="e.g. Python"
-                    required
-                />
-
-                <label>Description</label>
-                <textarea
-                    name="description"
-                    value={formData.description}
-                    onChange={handleChange}
-                    placeholder="Describe your tutoring service..."
-                    required
-                />
-
-                <label>Session Mode</label>
-                <select
-                    name="mode"
-                    value={formData.mode}
-                    onChange={handleChange}
-                >
-                    <option value="Online">Online</option>
-                    <option value="OnCampus">On Campus</option>
-                </select>
-
-                <h3>Available Time Slots</h3>
-
-                {formData.availableSlots.map((slot, index) => (
-
-                    <div key={index} className="edit-slot">
-
-                        <h4>Time Slot {index + 1}</h4>
-
-                        <label>Start Time</label>
-                        <input
-                            type="datetime-local"
-                            name="startsAt"
-                            value={slot.startsAt}
-                            onChange={(e) => handleSlotChange(index, e)}
-                            required
-                        />
-
-                        <label>End Time</label>
-                        <input
-                            type="datetime-local"
-                            name="endsAt"
-                            value={slot.endsAt}
-                            onChange={(e) => handleSlotChange(index, e)}
-                            required
-                        />
-
-                        {formData.availableSlots.length > 1 && (
-                            <button
-                                type="button"
-                                onClick={() => removeSlot(index)}
-                            >
-                                Remove Slot
-                            </button>
-                        )}
-
-                    </div>
-
-                ))}
-
-                <button type="button" onClick={addSlot}>
-                    + Add Another Time Slot
-                </button>
-
-                <button type="submit">
-                    Create Listing
-                </button>
-
-                {message && <p>{message}</p>}
-
+        <div className="listing-page listing-page--form">
+            <PageHeader title="Create a Tutoring Listing"
+                description="Describe what you teach and set times students can request." />
+            <form className="ui-card listing-form" onSubmit={handleSubmit}>
+                <ListingFields values={formData} onChange={handleChange} />
+                <AvailabilityFields slots={formData.availableSlots} onChange={handleSlotChange}
+                    onAdd={addSlot} onRemove={removeSlot} />
+                {message && <Alert tone={message.tone}>{message.text}</Alert>}
+                <div className="ui-actions">
+                    <button type="submit" className="ui-button" disabled={submitting}>
+                        {submitting ? 'Creating listing…' : 'Create Listing'}
+                    </button>
+                </div>
             </form>
-
         </div>
     );
 }

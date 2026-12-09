@@ -1,100 +1,120 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import ReviewForm from '../components/ReviewForm';
+import Alert from '../components/ui/Alert';
+import PageHeader from '../components/ui/PageHeader';
+import PageState from '../components/ui/PageState';
+import Rating from '../components/ui/Rating';
+import { authHeader } from '../services/auth';
+import './Reviews.css';
 
-function MyReviews() {
-  const [reviews, setReviews] = useState([]);
-  const [editingId, setEditingId] = useState(null);
-  const [error, setError] = useState('');
+const API = 'http://localhost:3000/api/reviews';
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
-  const token = localStorage.getItem('token');
+export default function MyReviews() {
+    const { state } = useLocation();
+    const [reviews, setReviews] = useState([]);
+    const [loaded, setLoaded] = useState(false);
+    const [editingId, setEditingId] = useState(null);
+    const [operation, setOperation] = useState(null);
+    const [error, setError] = useState('');
+    const [success, setSuccess] = useState(state?.reviewSubmitted ? 'Your review was submitted.' : '');
+    const pending = useRef(false);
 
-  const loadReviews = () => {
-    fetch('http://localhost:3000/api/reviews/mine', {
-      headers: { Authorization: `Bearer ${token}` }
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.reviews) {
-          setReviews(data.reviews);
-        } else {
-          setError(data.message);
+    const loadReviews = useCallback(async signal => {
+        try {
+            const response = await fetch(`${API}/mine`, { headers: authHeader(), signal });
+            const data = await response.json();
+            if (!response.ok || !Array.isArray(data.reviews)) throw new Error(data.message || 'Could not load reviews.');
+            if (!signal?.aborted) {
+                setReviews(data.reviews);
+                setLoaded(true);
+            }
+        } catch (error) {
+            if (!signal?.aborted) setError(error.message || 'Could not reach the server.');
         }
-      })
-      .catch(() => setError('Could not reach the server'));
-  };
+    }, []);
 
-  useEffect(() => {
-    loadReviews();
-  }, []);
+    useEffect(() => {
+        const controller = new AbortController();
+        const initial = window.setTimeout(() => loadReviews(controller.signal), 0);
+        return () => {
+            window.clearTimeout(initial);
+            controller.abort();
+        };
+    }, [loadReviews]);
 
-  const handleUpdate = async (id, rating, comment) => {
-    setError('');
-    const res = await fetch(`http://localhost:3000/api/reviews/${id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ rating, comment })
-    });
-    const data = await res.json();
-
-    if (!res.ok) {
-      setError(data.message);
-      return;
+    async function changeReview(id, method, body) {
+        if (pending.current) return;
+        if (method === 'DELETE' && !window.confirm('Delete this review?')) return;
+        pending.current = true;
+        setOperation(method);
+        setError('');
+        setSuccess('');
+        try {
+            const response = await fetch(`${API}/${id}`, {
+                method,
+                headers: { ...authHeader(), ...(body && { 'Content-Type': 'application/json' }) },
+                ...(body && { body: JSON.stringify(body) }),
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.message || 'Could not update the review.');
+            if (method === 'PUT') setEditingId(null);
+            setSuccess(method === 'PUT' ? 'Your review was updated.' : 'Your review was deleted.');
+            await loadReviews();
+        } catch (error) {
+            setError(error.message || 'Could not reach the server.');
+        } finally {
+            pending.current = false;
+            setOperation(null);
+        }
     }
 
-    setEditingId(null);
-    loadReviews();
-  };
-
-  const handleDelete = async (id) => {
-    if (!window.confirm('Delete this review?')) return;
-    setError('');
-
-    const res = await fetch(`http://localhost:3000/api/reviews/${id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` }
-    });
-    const data = await res.json();
-
-    if (!res.ok) {
-      setError(data.message);
-      return;
-    }
-
-    loadReviews();
-  };
-
-  return (
-    <main style={{ padding: '40px 20px', maxWidth: '600px', margin: '0 auto', fontFamily: 'sans-serif' }}>
-      <h2>My reviews</h2>
-      {error && <p style={{ color: 'red' }}>{error}</p>}
-      {reviews.length === 0 && !error && <p>You have not written any reviews yet.</p>}
-
-      {reviews.map((review) => (
-        <div key={review._id} style={{ border: '1px solid #444', borderRadius: '8px', padding: '15px', marginBottom: '15px' }}>
-          <p><strong>Tutor:</strong> {review.tutor ? review.tutor.name : 'Unknown'}</p>
-
-          {editingId === review._id ? (
-            <ReviewForm
-              initialRating={review.rating}
-              initialComment={review.comment}
-              buttonText="Save"
-              onSubmit={(rating, comment) => handleUpdate(review._id, rating, comment)}
-              onCancel={() => setEditingId(null)}
-            />
-          ) : (
-            <>
-              <p><strong>Rating:</strong> {'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}</p>
-              <p>{review.comment}</p>
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button onClick={() => setEditingId(review._id)} style={{ padding: '6px 12px' }}>Edit</button>
-                <button onClick={() => handleDelete(review._id)} style={{ padding: '6px 12px' }}>Delete</button>
-              </div>
-            </>
-          )}
+    return (
+        <div className="reviews-page">
+            <PageHeader title="My Reviews" description="View and manage the feedback you’ve shared with your tutors."
+                actions={<Link className="ui-button ui-button--outline" to="/my-sessions">My Sessions</Link>} />
+            {success && <Alert tone="success">{success}</Alert>}
+            {loaded && error && <Alert tone="error">{error}</Alert>}
+            {!loaded && (error
+                ? <PageState kind="error" title="Reviews unavailable" description={error} />
+                : <PageState kind="loading" title="Loading your reviews…" />)}
+            {loaded && (
+                <>
+                    <p className="reviews-count">{reviews.length} {reviews.length === 1 ? 'review' : 'reviews'}</p>
+                    {reviews.length === 0 && <PageState title="You haven’t written any reviews yet" />}
+                    <div className="review-grid">
+                        {reviews.map(review => {
+                            const date = Date.parse(review.createdAt);
+                            return (
+                                <article className="ui-card review-card" key={review._id}>
+                                    <header>
+                                        <h2>{review.tutor?.name || 'Tutor unavailable'}</h2>
+                                        {Number.isFinite(date) && <time dateTime={review.createdAt}>{dateFormat.format(date)}</time>}
+                                    </header>
+                                    {editingId === review._id ? (
+                                        <ReviewForm initialRating={review.rating} initialComment={review.comment}
+                                            buttonText="Save Changes" pending={operation === 'PUT'}
+                                            onSubmit={(rating, comment) => changeReview(review._id, 'PUT', { rating, comment })}
+                                            onCancel={() => setEditingId(null)} />
+                                    ) : (
+                                        <>
+                                            <Rating value={review.rating} />
+                                            <p className="review-comment">{review.comment}</p>
+                                            <div className="ui-actions">
+                                                <button type="button" className="ui-button ui-button--secondary" disabled={Boolean(operation)}
+                                                    onClick={() => { setEditingId(review._id); setError(''); setSuccess(''); }}>Edit</button>
+                                                <button type="button" className="ui-button ui-button--destructive" disabled={Boolean(operation)}
+                                                    onClick={() => changeReview(review._id, 'DELETE')}>Delete</button>
+                                            </div>
+                                        </>
+                                    )}
+                                </article>
+                            );
+                        })}
+                    </div>
+                </>
+            )}
         </div>
-      ))}
-    </main>
-  );
+    );
 }
-
-export default MyReviews;

@@ -1,7 +1,14 @@
-
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { requestMySessions, sendBookingMutation } from '../services/bookingMutation';
+
+import { ListingMode, TutorAvatar } from '../components/listings/ListingMeta';
+import Alert from '../components/ui/Alert';
+import FormField from '../components/ui/FormField';
+import Icon from '../components/ui/Icon';
+import PageHeader from '../components/ui/PageHeader';
+import PageState from '../components/ui/PageState';
+import './Listings.css';
 
 function BrowseListings() {
   const [listings, setListings] = useState([]);
@@ -15,7 +22,7 @@ function BrowseListings() {
   const [unconfirmed, setUnconfirmed] = useState({});
   const [confirmedSlots, setConfirmedSlots] = useState({});
   const [searchTerm, setSearchTerm] = useState('');
-const [selectedSubject, setSelectedSubject] = useState('All');
+  const [selectedSubject, setSelectedSubject] = useState('All');
 
 
   useEffect(() => {
@@ -56,7 +63,7 @@ const [selectedSubject, setSelectedSubject] = useState('All');
     if (!slotId) {
       setFeedback((prev) => ({
         ...prev,
-        [listingId]: 'Please select a time slot.'
+        [listingId]: { tone: 'error', text: 'Please select a time slot.' }
       }));
       return;
     }
@@ -76,7 +83,7 @@ const [selectedSubject, setSelectedSubject] = useState('All');
 
       setFeedback((prev) => ({
         ...prev,
-        [listingId]: 'Your tutoring request was submitted successfully!'
+        [listingId]: { tone: 'success', text: 'Your tutoring request was submitted successfully!' }
       }));
 
       setSelectedSlots((prev) => ({
@@ -92,7 +99,7 @@ const [selectedSubject, setSelectedSubject] = useState('All');
     } catch (err) {
       setFeedback((prev) => ({
         ...prev,
-        [listingId]: err.message
+        [listingId]: { tone: 'error', text: err.message }
       }));
     } finally {
       setSubmitting((prev) => ({
@@ -104,7 +111,10 @@ const [selectedSubject, setSelectedSubject] = useState('All');
 
   async function checkRequest(listingId, slotId) {
     setSubmitting(previous => ({ ...previous, [listingId]: true }));
-    setFeedback(previous => ({ ...previous, [listingId]: 'Checking My Sessions for this request…' }));
+    setFeedback(previous => ({
+      ...previous,
+      [listingId]: { tone: 'info', text: 'Checking My Sessions for this request…' }
+    }));
     try {
       const { sessions } = await requestMySessions();
       const found = sessions.some(session =>
@@ -114,173 +124,128 @@ const [selectedSubject, setSelectedSubject] = useState('All');
       if (found) setConfirmedSlots(previous => ({ ...previous, [slotId]: true }));
       setSelectedSlots(previous => ({ ...previous, [listingId]: '' }));
       setUnconfirmed(previous => ({ ...previous, [listingId]: null }));
-      setFeedback(previous => ({ ...previous, [listingId]: found
+      setFeedback(previous => ({ ...previous, [listingId]: { tone: found ? 'success' : 'warning', text: found
         ? 'A request for this slot is already in My Sessions.'
-        : 'The request could not be confirmed. My Sessions was refreshed. Review it before trying again.' }));
+        : 'The request could not be confirmed. My Sessions was refreshed. Review it before trying again.' } }));
     } catch {
       setFeedback(previous => ({
         ...previous,
-        [listingId]: 'The request could not be confirmed and My Sessions could not be refreshed. Check again before submitting another request for this listing.'
+        [listingId]: { tone: 'warning', text: 'The request could not be confirmed and My Sessions could not be refreshed. Check again before submitting another request for this listing.' }
       }));
     } finally {
       setSubmitting(previous => ({ ...previous, [listingId]: false }));
     }
   }
 
-  if (loading) return <p>Loading tutoring listings...</p>;
-  if (error) return <p>{error}</p>;
-  const subjects = [
-  ...new Set(
-    listings
-      .map((listing) => listing.subject)
-      .filter(Boolean)
-  )
-];
+  const subjects = [...new Set(listings.map(listing => listing.subject).filter(Boolean))];
+  const filteredListings = listings.filter(listing => (
+    listing.subject?.toLowerCase().includes(searchTerm.toLowerCase()) &&
+    (selectedSubject === 'All' || listing.subject === selectedSubject)
+  ));
 
-const filteredListings = listings.filter((listing) => {
-  const matchesSearch = listing.subject
-    ?.toLowerCase()
-    .includes(searchTerm.toLowerCase());
-
-  const matchesSubject =
-    selectedSubject === 'All' ||
-    listing.subject === selectedSubject;
-
-  return matchesSearch && matchesSubject;
-});
-
+  function resetFilters() {
+    setSearchTerm('');
+    setSelectedSubject('All');
+  }
 
   return (
-    <div>
-      <h1>Browse Tutoring Listings</h1>
-      <div>
-  <input
-    type="text"
-    placeholder="Search by subject..."
-    value={searchTerm}
-    onChange={(e) => setSearchTerm(e.target.value)}
-  />
-
-  <select
-    value={selectedSubject}
-    onChange={(e) => setSelectedSubject(e.target.value)}
-  >
-    <option value="All">All Subjects</option>
-
-    {subjects.map((subject) => (
-      <option key={subject} value={subject}>
-        {subject}
-      </option>
-    ))}
-  </select>
-</div>
-
-{filteredListings.length === 0 ? (
-  <p>
-    {listings.length === 0
-      ? 'No tutoring listings available yet.'
-      : 'No listings match your search.'}
-  </p>
-) : (
-  filteredListings.map((listing) => (
-        listings.map((listing) => (
-          <div key={listing._id}>
-            <h2>{listing.title}</h2>
-
-            <p>Subject: {listing.subject}</p>
-            <p>{listing.description}</p>
-            <p>
-              Tutor:{' '}
-              {listing.tutor?._id ? (
-                <Link to={`/tutors/${listing.tutor._id}`}>{listing.tutor.name}</Link>
-              ) : (
-                'Unknown'
-              )}
-            </p>
-            <p>Mode: {listing.mode}</p>
-
-            <h3>Available Time Slots</h3>
-
-            {listing.availableSlots?.filter(
-              (slot) => new Date(slot.startsAt) > new Date()
-            ).length > 0 ? (
-              <select
-                value={selectedSlots[listing._id] || ''}
-                disabled={submitting[listing._id] || Boolean(unconfirmed[listing._id])}
-                onChange={(e) =>
-                  setSelectedSlots((prev) => ({
-                    ...prev,
-                    [listing._id]: e.target.value
-                  }))
-                }
-              >
-                <option value="">Choose a time slot</option>
-
-                {listing.availableSlots
-                  .filter((slot) => new Date(slot.startsAt) > new Date())
-                  .map((slot) => (
-                    <option key={slot._id} value={slot._id} disabled={confirmedSlots[slot._id]}>
-                      {new Date(slot.startsAt).toLocaleString()}
-                      {' - '}
-                      {new Date(slot.endsAt).toLocaleTimeString()}
-                    </option>
-                  ))}
+    <div className="listing-page">
+      <PageHeader title="Browse Tutoring Listings" description="Find a peer tutor by subject and request an available time." />
+      {loading && <PageState kind="loading" title="Loading tutoring listings…" />}
+      {error && <PageState kind="error" title="Could not load tutoring listings" description={error} />}
+      {!loading && !error && (
+        <>
+          <div className="ui-panel listing-filters" role="search" aria-label="Find tutoring listings">
+            <div className="listing-search">
+              <FormField label="Search by subject">
+                <input type="search" placeholder="e.g. Mathematics" value={searchTerm}
+                  onChange={event => setSearchTerm(event.target.value)} />
+              </FormField>
+              <Icon name="search" />
+            </div>
+            <FormField label="Subject filter">
+              <select value={selectedSubject} onChange={event => setSelectedSubject(event.target.value)}>
+                <option value="All">All subjects</option>
+                {subjects.map(subject => <option key={subject}>{subject}</option>)}
               </select>
-            ) : (
-              <p>No available time slots.</p>
-            )}
-
-            <h3>Message to Tutor (Optional)</h3>
-
-            <textarea
-              placeholder="Write a message to your tutor..."
-              value={messages[listing._id] || ''}
-              onChange={(e) =>
-                setMessages((prev) => ({
-                  ...prev,
-                  [listing._id]: e.target.value
-                }))
-              }
-            />
-
-            <br />
-
-            <button
-              onClick={() => handleRequest(listing._id)}
-              disabled={
-                !listing.availableSlots?.some(
-                  (slot) => new Date(slot.startsAt) > new Date()
-                ) ||
-                submitting[listing._id] || Boolean(unconfirmed[listing._id])
-              }
-            >
-              {submitting[listing._id]
-                ? 'Submitting...'
-                : 'Request Session'}
+            </FormField>
+            <button type="button" className="ui-button ui-button--outline" onClick={resetFilters}
+              disabled={!searchTerm && selectedSubject === 'All'}>
+              Reset filters
             </button>
-
-            {feedback[listing._id] && (
-              <p>{feedback[listing._id]}</p>
-            )}
-
-            {unconfirmed[listing._id] && (
-              <>
-                <button type="button" disabled={submitting[listing._id]}
-                  onClick={() => checkRequest(listing._id, unconfirmed[listing._id])}>
-                  Check My Sessions
-                </button>
-                {' '}
-                <Link to="/my-sessions">My Sessions</Link>
-              </>
-            )}
-
-            <hr />
           </div>
-        ))
-           )))}
+
+          <p className="listing-result-count" role="status">
+            {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'} found
+          </p>
+          {listings.length === 0 && <PageState title="No tutoring listings available yet" />}
+          {listings.length > 0 && filteredListings.length === 0 && (
+            <PageState title="No listings match your search" description="Try a different subject or reset your filters." />
+          )}
+
+          <div className="market-grid">
+            {filteredListings.map(listing => {
+              const id = listing._id;
+              const tutorName = listing.tutor?.name || 'Unknown tutor';
+              const slots = listing.availableSlots?.filter(slot => new Date(slot.startsAt) > new Date()) ?? [];
+              const busy = submitting[id] || Boolean(unconfirmed[id]);
+              const notice = feedback[id];
+
+              return (
+                <article className="ui-card market-card" key={id}>
+                  <header>
+                    <div className="listing-meta">
+                      <span className="listing-subject">{listing.subject}</span>
+                      <ListingMode mode={listing.mode} />
+                    </div>
+                    <h2>{listing.title}</h2>
+                    <div className="listing-tutor">
+                      <TutorAvatar name={listing.tutor?.name} />
+                      {listing.tutor?._id ? <Link to={`/tutors/${listing.tutor._id}`}>{tutorName}</Link> : <span>{tutorName}</span>}
+                    </div>
+                  </header>
+                  <p className="listing-description">{listing.description}</p>
+
+                  <div className="listing-booking">
+                    {slots.length > 0 ? (
+                      <FormField label="Available time slot">
+                        <select value={selectedSlots[id] || ''} disabled={busy}
+                          onChange={event => setSelectedSlots(previous => ({ ...previous, [id]: event.target.value }))}>
+                          <option value="">Choose a time slot</option>
+                          {slots.map(slot => (
+                            <option key={slot._id} value={slot._id} disabled={confirmedSlots[slot._id]}>
+                              {new Date(slot.startsAt).toLocaleString()} – {new Date(slot.endsAt).toLocaleTimeString()}
+                            </option>
+                          ))}
+                        </select>
+                      </FormField>
+                    ) : <p>No available time slots.</p>}
+                    <FormField label="Message to tutor (optional)">
+                      <textarea rows="2" value={messages[id] || ''}
+                        onChange={event => setMessages(previous => ({ ...previous, [id]: event.target.value }))} />
+                    </FormField>
+                    <button type="button" className="ui-button" onClick={() => handleRequest(id)} disabled={!slots.length || busy}>
+                      {submitting[id] ? 'Submitting…' : 'Request Session'}
+                    </button>
+                    {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+                    {unconfirmed[id] && (
+                      <div className="ui-actions">
+                        <button type="button" className="ui-button ui-button--outline" disabled={submitting[id]}
+                          onClick={() => checkRequest(id, unconfirmed[id])}>
+                          Check My Sessions
+                        </button>
+                        <Link to="/my-sessions">My Sessions</Link>
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
 export default BrowseListings;
-

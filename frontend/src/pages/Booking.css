@@ -1,0 +1,63 @@
+.booking-page { max-inline-size: 74rem; margin-inline: auto; }
+.booking-page > .ui-page-header p { color: #656C79; }
+.booking-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: var(--space-3);
+    padding: 0;
+    margin: 0 0 var(--space-5);
+}
+.booking-summary-item {
+    display: grid;
+    gap: var(--space-2);
+    align-content: start;
+    padding: var(--space-3) var(--space-4);
+}
+.booking-summary-item dt { font-size: var(--font-small); font-weight: var(--weight-semibold); }
+.booking-summary-item dd {
+    margin: 0;
+    color: var(--color-dark-purple);
+    font-size: 1.625rem;
+    line-height: 1.2;
+    font-weight: var(--weight-bold);
+}
+.booking-page .ui-badge--cancelled { background: var(--color-neutral-soft); color: var(--color-dark-purple); }
+.booking-feedback { display: grid; gap: var(--space-2); margin-block-end: var(--space-4); }
+.booking-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+    gap: var(--space-4);
+    align-items: start;
+}
+.booking-card { display: grid; gap: var(--space-4); min-inline-size: 0; }
+.booking-card p, .booking-card h2, .booking-card h3 { margin: 0; }
+.booking-card-heading, .booking-meta, .booking-person {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+.booking-card-heading { align-items: flex-start; justify-content: space-between; }
+.booking-card-heading > div { flex: 1 1 12rem; min-inline-size: 0; }
+.booking-meta { align-items: center; margin-block-start: var(--space-2); font-size: var(--font-small); }
+.booking-person { align-items: center; }
+.booking-person-role { color: var(--color-muted); font-size: var(--font-small); }
+.booking-schedule {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    background: var(--color-background);
+    border-radius: var(--radius-control);
+}
+.booking-schedule > svg { color: var(--color-primary); }
+.booking-schedule dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    margin: 0;
+}
+.booking-schedule dt { font-size: var(--font-small); color: #656C79; }
+.booking-schedule dd { margin: 0; color: var(--color-dark-purple); font-weight: var(--weight-semibold); }
+.booking-action-positive:enabled { background: var(--color-success); }
+.booking-action-positive:enabled:hover { background: #14532D; }
+.booking-note { color: var(--color-muted); }

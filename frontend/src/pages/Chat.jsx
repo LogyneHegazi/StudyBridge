@@ -1,261 +1,244 @@
-
 import { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { io } from 'socket.io-client';
+import { TutorAvatar } from '../components/listings/ListingMeta';
+import Alert from '../components/ui/Alert';
+import Icon from '../components/ui/Icon';
+import PageHeader from '../components/ui/PageHeader';
+import PageState from '../components/ui/PageState';
+import { getSavedUser } from '../services/auth';
 import './Chat.css';
 
 const API_URL = 'http://localhost:3000';
 
-function Chat() {
-    const { sessionRequestId } = useParams();
+function senderId(message) {
+    return typeof message.sender === 'object' ? message.sender?._id : message.sender;
+}
 
+function ConversationChat({ sessionRequestId, token, currentUser, context }) {
     const [conversation, setConversation] = useState(null);
     const [messages, setMessages] = useState([]);
     const [content, setContent] = useState('');
     const [loading, setLoading] = useState(true);
     const [sending, setSending] = useState(false);
     const [error, setError] = useState('');
+    const [historyError, setHistoryError] = useState('');
+    const [connection, setConnection] = useState('Connecting');
 
     const socketRef = useRef(null);
-    const messagesEndRef = useRef(null);
-
-    const token = localStorage.getItem('token');
-    const currentUser = JSON.parse(localStorage.getItem('user') || 'null');
+    const pendingSend = useRef(null);
+    const chatRef = useRef(null);
+    const transcriptRef = useRef(null);
+    const followMessages = useRef(true);
+    const userId = currentUser?._id ?? currentUser?.id;
 
     useEffect(() => {
-        if (!token || !sessionRequestId) {
-            setError('Please log in to access this conversation.');
-            setLoading(false);
-            return;
-        }
-
-        let active = true;
+        const controller = new AbortController();
         let socket;
 
-        const loadChat = async () => {
+        async function loadChat() {
             try {
-                const conversationResponse = await fetch(
-                    `${API_URL}/api/messages/request/${sessionRequestId}`,
-                    {
-                        headers: {
-                            Authorization: `Bearer ${token}`
-                        }
-                    }
-                );
-
+                const options = { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal };
+                const conversationResponse = await fetch(`${API_URL}/api/messages/request/${sessionRequestId}`, options);
                 const conversationData = await conversationResponse.json();
+                if (!conversationResponse.ok) throw new Error(conversationData.message || 'Could not load conversation.');
+                if (controller.signal.aborted) return;
 
-                if (!conversationResponse.ok) {
-                    throw new Error(
-                        conversationData.message || 'Could not load conversation'
-                    );
-                }
+                const current = conversationData.conversation;
+                setConversation(current);
+                const historyResponse = await fetch(`${API_URL}/api/messages/conversations/${current._id}`, options);
+                const history = await historyResponse.json();
+                if (!historyResponse.ok) throw new Error(history.message || 'Could not load messages.');
+                if (controller.signal.aborted) return;
 
-                if (!active) return;
-
-                const currentConversation = conversationData.conversation;
-                setConversation(currentConversation);
-
-                const messagesResponse = await fetch(
-                    `${API_URL}/api/messages/conversations/${currentConversation._id}`,
-                    {
-                        headers: {
-                            Authorization: `Bearer ${token}`
-                        }
-                    }
-                );
-
-                const messagesData = await messagesResponse.json();
-
-                if (!messagesResponse.ok) {
-                    throw new Error(
-                        messagesData.message || 'Could not load messages'
-                    );
-                }
-
-                if (!active) return;
-
-                setMessages(messagesData.messages || []);
-
-                socket = io(API_URL, {
-                    auth: { token }
-                });
-
+                setMessages(history.messages || []);
+                socket = io(API_URL, { auth: { token } });
                 socketRef.current = socket;
 
                 socket.on('connect', () => {
-                    socket.emit(
-                        'conversation:join',
-                        currentConversation._id,
-                        (result) => {
-                            if (!result?.success) {
-                                setError(result?.message || 'Could not join chat');
-                            }
+                    setConnection('Connecting');
+                    socket.emit('conversation:join', current._id, result => {
+                        if (controller.signal.aborted || !socket.connected) return;
+                        if (!result?.success) {
+                            setConnection('Disconnected');
+                            setError(result?.message || 'Could not join chat.');
+                            return;
                         }
-                    );
-                });
-
-                socket.on('connect_error', () => {
-                    setError('Could not connect to chat. Please check your login.');
-                });
-
-                socket.on('message:new', (newMessage) => {
-                    if (!active) return;
-
-                    setMessages((previous) => {
-                        if (previous.some((message) => message._id === newMessage._id)) {
-                            return previous;
-                        }
-
-                        return [...previous, newMessage];
+                        setConnection('Connected');
+                        setError(previous => previous === 'Could not connect to chat. Please check your login.' ? '' : previous);
                     });
                 });
 
-            } catch (err) {
-                if (active) {
-                    setError(err.message || 'Something went wrong.');
-                }
+                socket.on('disconnect', () => {
+                    if (controller.signal.aborted) return;
+                    setConnection('Disconnected');
+                    if (pendingSend.current) {
+                        pendingSend.current = null;
+                        setSending(false);
+                        setError('The connection was interrupted before the message was confirmed.');
+                    }
+                });
+
+                socket.on('connect_error', () => {
+                    if (controller.signal.aborted) return;
+                    setConnection('Disconnected');
+                    setError('Could not connect to chat. Please check your login.');
+                });
+
+                socket.on('message:new', newMessage => {
+                    if (controller.signal.aborted) return;
+                    setMessages(previous => previous.some(message => message._id === newMessage._id)
+                        ? previous : [...previous, newMessage]);
+                });
+            } catch (error) {
+                if (!controller.signal.aborted) setHistoryError(error.message || 'Something went wrong.');
             } finally {
-                if (active) setLoading(false);
+                if (!controller.signal.aborted) setLoading(false);
             }
-        };
+        }
 
         loadChat();
-
         return () => {
-            active = false;
-
-            if (socket) {
-                socket.disconnect();
-            }
-
+            controller.abort();
+            pendingSend.current = null;
             socketRef.current = null;
+            socket?.disconnect();
         };
     }, [sessionRequestId, token]);
 
     useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({
-            behavior: 'smooth'
-        });
-    }, [messages]);
+        const transcript = transcriptRef.current;
+        if (transcript && followMessages.current) transcript.scrollTop = transcript.scrollHeight;
+    }, [messages, loading]);
 
-    const sendMessage = (event) => {
-        event.preventDefault();
+    useEffect(() => {
+        const viewport = window.visualViewport;
+        const panel = chatRef.current;
+        if (!viewport || !panel) return;
 
-        const trimmedContent = content.trim();
-
-        if (!trimmedContent || !conversation || !socketRef.current?.connected) {
-            return;
+        function resizePanel() {
+            panel.style.setProperty('--chat-viewport-height', `${viewport.height}px`);
+            const transcript = transcriptRef.current;
+            if (transcript && followMessages.current) transcript.scrollTop = transcript.scrollHeight;
         }
 
+        resizePanel();
+        viewport.addEventListener('resize', resizePanel);
+        return () => viewport.removeEventListener('resize', resizePanel);
+    }, [loading, historyError]);
+
+    function sendMessage(event) {
+        event.preventDefault();
+        const message = content.trim();
+        const socket = socketRef.current;
+        if (!message || !conversation || !socket?.connected || connection !== 'Connected' || pendingSend.current) return;
+
+        const attempt = {};
+        pendingSend.current = attempt;
         setSending(true);
         setError('');
-
-        socketRef.current.emit(
-            'message:send',
-            {
-                conversationId: conversation._id,
-                content: trimmedContent
-            },
-            (result) => {
-                setSending(false);
-
-                if (!result?.success) {
-                    setError(result?.message || 'Message could not be sent.');
-                    return;
-                }
-
-                setContent('');
+        socket.emit('message:send', { conversationId: conversation._id, content: message }, result => {
+            if (pendingSend.current !== attempt) return;
+            pendingSend.current = null;
+            setSending(false);
+            if (!result?.success) {
+                setError(result?.message || 'Message could not be sent.');
+                return;
             }
-        );
-    };
-
-    if (loading) {
-        return <div className="chat-loading">Loading conversation...</div>;
+            setContent('');
+        });
     }
 
-    if (error && !conversation) {
-        return <div className="chat-error">{error}</div>;
+    const tutorId = typeof conversation?.tutor === 'object' ? conversation.tutor?._id : conversation?.tutor;
+    const fromTutor = context?.from === '/incoming-requests' || (tutorId != null && String(tutorId) === String(userId));
+    const backTo = fromTutor ? '/incoming-requests' : '/my-sessions';
+    const returnLink = <Link className="ui-button ui-button--outline chat-back" to={backTo}>
+        <Icon name="arrowLeft" /> {fromTutor ? 'Incoming Requests' : 'My Sessions'}
+    </Link>;
+    const otherName = context?.participantName || messages.find(message =>
+        senderId(message) != null && String(senderId(message)) !== String(userId) && message.sender?.name)?.sender.name;
+
+    if (loading || historyError) {
+        return (
+            <div className="chat-page">
+                <PageHeader title="Messages" actions={returnLink} />
+                {historyError
+                    ? <PageState kind="error" title="Conversation unavailable" description={historyError} />
+                    : <PageState kind="loading" title="Loading conversation…" />}
+            </div>
+        );
     }
 
     return (
-        <main className="chat-page">
-            <section className="chat-container">
+        <div className="chat-page">
+            <section className="ui-card chat-container" aria-labelledby="chat-heading" ref={chatRef}>
                 <header className="chat-header">
-                    <div>
-                        <h2>Messages</h2>
-                        <p>StudyBridge private chat</p>
+                    <div className="chat-identity">
+                        <TutorAvatar name={otherName} />
+                        <div>
+                            <h1 id="chat-heading">{otherName || 'Session messages'}</h1>
+                            {context?.listingTitle && <p>{context.listingTitle}</p>}
+                        </div>
                     </div>
-                    <span className="chat-status">In conversation</span>
+                    <div className="chat-header-actions">
+                        <span className={`chat-status chat-status--${connection.toLowerCase()}`} role="status">{connection}</span>
+                        {returnLink}
+                    </div>
                 </header>
 
-                <div className="chat-messages">
+                <div className="chat-messages" ref={transcriptRef} role="log" aria-label="Messages" tabIndex={0}
+                    onScroll={event => {
+                        const transcript = event.currentTarget;
+                        followMessages.current = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 40;
+                    }}>
                     {messages.length === 0 ? (
-                        <div className="empty-chat">
-                            <h3>Start your conversation!</h3>
-                            <p>Send your first message below.</p>
-                        </div>
-                    ) : (
-                        messages.map((message) => {
-                            const senderId =
-                                typeof message.sender === 'object'
-                                    ? message.sender?._id
-                                    : message.sender;
+                        <PageState title="No messages yet" description="Send a message to start the conversation." />
+                    ) : messages.map(message => {
+                        const sender = senderId(message);
+                        const isMine = sender != null && String(sender) === String(userId);
+                        const date = new Date(message.createdAt);
 
-                            const isMine =
-                                senderId?.toString() === currentUser?._id?.toString() ||
-                                senderId?.toString() === currentUser?.id?.toString();
-
-                            return (
-                                <div
-                                    key={message._id}
-                                    className={`chat-message ${isMine ? 'my-message' : 'other-message'}`}
-                                >
-                                    <span className="message-sender">
-                                        {isMine
-                                            ? 'You'
-                                            : message.sender?.name || 'Other participant'}
-                                    </span>
-
-                                    <p>{message.content}</p>
-
-                                    <time>
-                                        {new Date(message.createdAt).toLocaleTimeString([], {
-                                            hour: '2-digit',
-                                            minute: '2-digit'
-                                        })}
+                        return (
+                            <article className={`chat-message ${isMine ? 'my-message' : 'other-message'}`} key={message._id}>
+                                <span className="message-sender">{isMine ? 'You' : message.sender?.name || otherName || 'Other participant'}</span>
+                                <p>{message.content}</p>
+                                {Number.isFinite(date.getTime()) && (
+                                    <time dateTime={date.toISOString()} title={date.toLocaleString()}>
+                                        {date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                     </time>
-                                </div>
-                            );
-                        })
-                    )}
-
-                    <div ref={messagesEndRef} />
+                                )}
+                            </article>
+                        );
+                    })}
                 </div>
 
-                {error && <p className="chat-inline-error">{error}</p>}
-
-                <form className="chat-input-area" onSubmit={sendMessage}>
-                    <input
-                        type="text"
-                        value={content}
-                        onChange={(event) => setContent(event.target.value)}
-                        placeholder="Write your message..."
-                        maxLength={2000}
-                        disabled={sending}
-                    />
-
-                    <button
-                        type="submit"
-                        disabled={!content.trim() || sending}
-                    >
-                        {sending ? 'Sending...' : 'Send'}
-                    </button>
-                </form>
+                <div className="chat-composer">
+                    {error && <Alert tone="error">{error}</Alert>}
+                    <form className="chat-input-area" onSubmit={sendMessage}>
+                        <div className="ui-field">
+                            <label htmlFor="chat-message">Message</label>
+                            <input id="chat-message" type="text" value={content} onChange={event => setContent(event.target.value)}
+                                placeholder="Write your message…" maxLength={2000} disabled={sending} />
+                        </div>
+                        <button className="ui-button" type="submit" disabled={!content.trim() || sending || connection !== 'Connected'}>
+                            <Icon name="send" />{sending ? 'Sending…' : 'Send'}
+                        </button>
+                    </form>
+                </div>
             </section>
-        </main>
+        </div>
     );
 }
 
-export default Chat;
+export default function Chat() {
+    const { sessionRequestId } = useParams();
+    const { state } = useLocation();
+    const token = localStorage.getItem('token');
+    const currentUser = getSavedUser();
 
+    if (!token || !sessionRequestId) {
+        return <PageState kind="error" title="Conversation unavailable" description="Please log in to access this conversation." />;
+    }
+    return <ConversationChat key={sessionRequestId} sessionRequestId={sessionRequestId}
+        token={token} currentUser={currentUser} context={state} />;
+}

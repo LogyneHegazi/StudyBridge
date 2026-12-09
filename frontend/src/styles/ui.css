@@ -1,0 +1,99 @@
+.ui-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-block-size: var(--control-size);
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background: var(--color-primary);
+    color: var(--color-surface);
+    font-weight: var(--weight-semibold);
+    text-decoration: none;
+    cursor: pointer;
+}
+.ui-button:hover { background: var(--color-dark-purple); }
+.ui-button--secondary { color: var(--color-primary); background: var(--color-primary-soft); }
+.ui-button--secondary:hover { color: var(--color-surface); }
+.ui-button--outline { color: var(--color-dark-purple); background: var(--color-surface); border-color: var(--color-control-border); }
+.ui-button--outline:hover { background: var(--color-primary-soft); }
+.ui-button--destructive { background: var(--color-error); }
+.ui-button--destructive:hover { background: #7F1D1D; }
+.ui-button:disabled {
+    background: var(--color-neutral-soft);
+    color: var(--color-muted);
+    border-color: var(--color-border);
+    cursor: not-allowed;
+}
+
+.ui-field { display: grid; gap: var(--space-2); min-inline-size: 0; }
+.ui-field label { font-weight: var(--weight-semibold); }
+.ui-field input, .ui-field select, .ui-field textarea {
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: var(--control-size);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-control-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-text);
+}
+.ui-field textarea { resize: vertical; }
+.ui-field [aria-invalid="true"] { border-color: var(--color-error); }
+.ui-field small { color: var(--color-muted); }
+.ui-field .ui-field-error { color: var(--color-error); }
+
+.ui-card, .ui-panel {
+    padding: clamp(1rem, 3vw, 1.5rem);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+}
+.ui-card { box-shadow: var(--shadow-card); }
+.ui-actions, .ui-page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+}
+.ui-page-header {
+    justify-content: space-between;
+    margin-block-end: var(--space-6);
+}
+.ui-page-header h1, .ui-page-header p { margin: 0; }
+.ui-page-header p { color: var(--color-muted); margin-block-start: var(--space-2); }
+
+.ui-badge {
+    display: inline-flex;
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-pill);
+    font-size: var(--font-small);
+    font-weight: var(--weight-semibold);
+}
+.ui-alert { padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); }
+.ui-badge, .ui-alert { background: var(--color-neutral-soft); color: var(--color-dark-purple); }
+.ui-badge:is(.ui-badge--active, .ui-badge--completed), .ui-alert--success { background: var(--color-success-soft); color: var(--color-success); }
+.ui-badge--pending, .ui-alert--warning { background: var(--color-warning-soft); color: var(--color-warning); }
+.ui-badge--rejected, .ui-alert--error { background: var(--color-error-soft); color: var(--color-error); }
+.ui-badge--accepted, .ui-alert--info { background: var(--color-info-soft); color: var(--color-info); }
+.ui-badge--cancelled { background: var(--color-primary-soft); color: var(--color-primary); }
+
+.ui-page-state { padding: var(--space-8) var(--space-4); text-align: center; }
+.ui-page-state p { color: var(--color-muted); }
+.ui-page-state--error p { color: var(--color-error); }
+.ui-page-state strong { display: block; margin-block-end: var(--space-2); }
+
+.ui-rating { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.ui-rating-stars { color: var(--color-warning); letter-spacing: .08em; }
+
+.visually-hidden {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}

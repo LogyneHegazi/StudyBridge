@@ -1,41 +1,48 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import FormField from './ui/FormField';
+import '../pages/Reviews.css';
 
-// One form for both writing a new review and editing an old one
-function ReviewForm({ initialRating = 5, initialComment = '', buttonText, onSubmit, onCancel }) {
-  const [rating, setRating] = useState(initialRating);
-  const [comment, setComment] = useState(initialComment);
+const labels = ['Poor', 'Fair', 'Okay', 'Good', 'Excellent'];
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    onSubmit(Number(rating), comment);
-  };
+export default function ReviewForm({
+    initialRating = 5, initialComment = '', buttonText, pending = false, onSubmit, onCancel,
+}) {
+    const id = useId();
+    const [rating, setRating] = useState(initialRating);
+    const [comment, setComment] = useState(initialComment);
 
-  return (
-    <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      <label>
-        Rating
-        <select value={rating} onChange={(e) => setRating(e.target.value)} style={{ padding: '10px', width: '100%' }}>
-          <option value="5">5 - Excellent</option>
-          <option value="4">4 - Good</option>
-          <option value="3">3 - Okay</option>
-          <option value="2">2 - Poor</option>
-          <option value="1">1 - Bad</option>
-        </select>
-      </label>
-      <textarea
-        placeholder="How was your session?"
-        value={comment}
-        onChange={(e) => setComment(e.target.value)}
-        required
-        rows="4"
-        style={{ padding: '10px' }}
-      />
-      <div style={{ display: 'flex', gap: '10px' }}>
-        <button type="submit" style={{ padding: '10px' }}>{buttonText}</button>
-        {onCancel && <button type="button" onClick={onCancel} style={{ padding: '10px' }}>Cancel</button>}
-      </div>
-    </form>
-  );
+    function handleSubmit(event) {
+        event.preventDefault();
+        if (!pending) onSubmit(Number(rating), comment);
+    }
+
+    return (
+        <form className="review-form" onSubmit={handleSubmit}>
+            <fieldset className="review-rating" disabled={pending}>
+                <legend>Rating</legend>
+                <div className="review-stars">
+                    {labels.map((label, index) => {
+                        const value = index + 1;
+                        return (
+                            <label className="review-star" key={label} data-filled={value <= rating}>
+                                <input className="visually-hidden" type="radio" name={id} value={value}
+                                    checked={rating === value} onChange={() => setRating(value)}
+                                    aria-label={`${value} out of 5, ${label}`} required />
+                                <span aria-hidden="true">{value <= rating ? '★' : '☆'}</span>
+                            </label>
+                        );
+                    })}
+                </div>
+                <p className="review-rating-text">{rating} out of 5 · {labels[rating - 1]}</p>
+            </fieldset>
+            <FormField label="Review comment" help="Share what worked well or what could improve.">
+                <textarea value={comment} onChange={event => setComment(event.target.value)}
+                    rows="5" required disabled={pending} />
+            </FormField>
+            <div className="ui-actions">
+                <button type="submit" className="ui-button" disabled={pending}>{pending ? 'Saving review…' : buttonText}</button>
+                {onCancel && <button type="button" className="ui-button ui-button--outline" disabled={pending} onClick={onCancel}>Cancel</button>}
+            </div>
+        </form>
+    );
 }
-
-export default ReviewForm;

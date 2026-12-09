@@ -1,0 +1,60 @@
+:root {
+    color-scheme: light;
+    --color-primary: #5145A5;
+    --color-dark-purple: #302D50;
+    --color-accent: #8B7CF6;
+    --color-background: #F5F6FA;
+    --color-surface: #FFFFFF;
+    --color-text: #202338;
+    --color-muted: #656D7B;
+    --color-border: #E5E7EB;
+    --color-control-border: #80879A;
+    --color-primary-soft: #EEEBFC;
+    --color-success: #166534;
+    --color-success-soft: #E8F7ED;
+    --color-warning: #854D0E;
+    --color-warning-soft: #FEF3C7;
+    --color-error: #991B1B;
+    --color-error-soft: #FEE2E2;
+    --color-info: #1E40AF;
+    --color-info-soft: #DBEAFE;
+    --color-neutral-soft: #EEF0F5;
+
+    --font-sans: system-ui, "Segoe UI", sans-serif;
+    --font-small: .875rem;
+    --font-body: 1rem;
+    --font-heading: clamp(1.625rem, 1.3rem + 1vw, 2.125rem);
+    --weight-medium: 500;
+    --weight-semibold: 600;
+    --weight-bold: 700;
+
+    --space-1: .25rem;
+    --space-2: .5rem;
+    --space-3: .75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-10: 2.5rem;
+    --radius-control: .625rem;
+    --radius-card: 1rem;
+    --radius-pill: 999px;
+    --shadow-card: 0 3px 12px rgb(32 35 56 / 6%);
+    --shadow-raised: 0 8px 24px rgb(32 35 56 / 10%);
+    --control-size: 2.75rem;
+    --sidebar-width: 15rem;
+    --topbar-height: 4.25rem;
+    --content-width: 80rem;
+    --form-width: 42rem;
+    --gutter: clamp(.75rem, 2.5vw, 2rem);
+    --focus-ring: 2px solid var(--color-primary);
+    --focus-offset: 3px;
+}
+
+/* CSS media queries cannot read custom properties. Set the layout tokens here. */
+@media (max-width: 56rem) {
+    :root {
+        --sidebar-width: 0rem;
+        --topbar-height: 3.75rem;
+    }
+}

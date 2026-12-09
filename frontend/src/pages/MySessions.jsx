@@ -2,9 +2,26 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { authHeader, handleExpiredLogin } from '../services/auth';
 import { requestMySessions, sendBookingMutation } from '../services/bookingMutation';
+import BookingDetails from '../components/booking/BookingDetails';
+import Icon from '../components/ui/Icon';
+import BookingSummary from '../components/booking/BookingSummary';
+import Alert from '../components/ui/Alert';
+import FormField from '../components/ui/FormField';
+import PageHeader from '../components/ui/PageHeader';
+import PageState from '../components/ui/PageState';
+import './Booking.css';
 import './MySessions.css';
 
+const calendarCallbackFeedback = 'Google Calendar connected and upcoming accepted sessions synchronized.';
 const CALENDAR_API = 'http://localhost:3000/api/calendar';
+const slotDateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+function formatBookingSlot(start, end) {
+  return [start, end].map(value => {
+    const date = value ? new Date(value) : null;
+    return date && Number.isFinite(date.getTime()) ? slotDateTime.format(date) : 'Unavailable';
+  }).join(' – ');
+}
 
 async function fetchCalendarStatus() {
   const response = await fetch(`${CALENDAR_API}/status`, {
@@ -40,7 +57,7 @@ function MySessions() {
   });
   const [feedback, setFeedback] = useState(() =>
     searchParams.get('calendar') === 'connected'
-      ? 'Google Calendar connected and upcoming accepted sessions synchronized.'
+      ? calendarCallbackFeedback
       : ''
   );
 
@@ -48,6 +65,7 @@ function MySessions() {
   const [selectedSlotId, setSelectedSlotId] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [syncingSessionId, setSyncingSessionId] = useState(null);
 
   const refreshSessions = async ({ preserveError = false } = {}) => {
     try {
@@ -237,6 +255,7 @@ function MySessions() {
   const handleSyncSession = async (sessionId) => {
     try {
       setActionLoading(true);
+      setSyncingSessionId(sessionId);
       setError('');
       setFeedback('');
       const response = await fetch(`${CALENDAR_API}/sync/${sessionId}`, {
@@ -255,6 +274,7 @@ function MySessions() {
     } catch (err) {
       setError(err.message);
     } finally {
+      setSyncingSessionId(null);
       setActionLoading(false);
     }
   };
@@ -285,254 +305,203 @@ function MySessions() {
     }
   }
 
-  if (loading) return <p>Loading your sessions...</p>;
+  const localValidation = reschedulingId && error === 'Please select a new time slot before confirming.';
+  const callbackUnverified = feedback === calendarCallbackFeedback && !calendarStatus.connected;
+  const counts = [
+    { label: 'Upcoming', count: sessions.filter(session =>
+      ['Pending', 'Accepted'].includes(session.status) && new Date(session.scheduledAt).getTime() > nowMs).length },
+    ...['Pending', 'Accepted', 'Completed'].map(status => ({
+      label: status,
+      status,
+      count: sessions.filter(session => session.status === status).length,
+    })),
+  ];
 
   return (
-    <div className="my-sessions">
-      <h1>My Tutoring Sessions</h1>
+    <div className="booking-page my-sessions">
+      <PageHeader title="My Tutoring Sessions"
+        description="Track your tutoring requests, manage upcoming sessions, and sync accepted bookings with Google Calendar." />
 
-      <div className="calendar-banner">
-        <div>
-          <strong>Google Calendar Sync:</strong>{' '}
-          {!calendarStatus.configured ? (
-            <span className="session-note">
-              Not configured on server (add Google OAuth credentials to enable).
-            </span>
-          ) : calendarStatus.connected ? (
-            <span>
-              Connected{calendarStatus.email ? ` (${calendarStatus.email})` : ''}
-            </span>
-          ) : (
-            <span>Not connected</span>
-          )}
-        </div>
-        {calendarStatus.configured && (
-          <div>
-            {calendarStatus.connected ? (
-              <button
-                type="button"
-                className="close-button"
+      {loading ? <PageState kind="loading" title="Loading your sessions…" /> : (
+        <>
+          {(sessions.length > 0 || !error) && <BookingSummary label="Tutoring session counts" counts={counts} />}
+
+          <section className="ui-card booking-calendar" aria-labelledby="calendar-heading">
+            <div className="booking-calendar-status">
+              <Icon name="calendar" />
+              <div>
+                <h2 id="calendar-heading">Google Calendar</h2>
+                {!calendarStatus.configured ? (
+                  <p>Calendar integration is not configured.</p>
+                ) : calendarStatus.connected ? (
+                  <p>Connected{calendarStatus.email ? ` · ${calendarStatus.email}` : ''}</p>
+                ) : <p>Not connected</p>}
+              </div>
+            </div>
+            {calendarStatus.configured && (
+              <button type="button"
+                className={calendarStatus.connected ? 'ui-button ui-button--outline' : 'ui-button'}
                 disabled={actionLoading}
-                onClick={handleDisconnectGoogleCalendar}
-              >
-                Disconnect Calendar
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="reschedule-button"
-                disabled={actionLoading}
-                onClick={handleConnectGoogleCalendar}
-              >
-                Connect Google Calendar
+                onClick={calendarStatus.connected ? handleDisconnectGoogleCalendar : handleConnectGoogleCalendar}>
+                {calendarStatus.connected ? 'Disconnect Calendar' : 'Connect Google Calendar'}
               </button>
             )}
-          </div>
-        )}
-      </div>
+          </section>
 
-      {feedback && <p className="session-success">{feedback}</p>}
-      {error && <p className="session-error">{error}</p>}
-
-      {needsRefresh && (
-        <button type="button" disabled={actionLoading} onClick={retrySessionRefresh}>
-          Refresh My Sessions
-        </button>
-      )}
-
-      {sessions.length === 0 ? (
-        <p>You haven't requested any tutoring sessions yet.</p>
-      ) : (
-        sessions.map((session) => {
-          const tutorId = session.listing?.tutor?._id;
-          const isEligibleStatus =
-            session.status === 'Pending' || session.status === 'Accepted';
-          const isUpcoming = new Date(session.scheduledAt).getTime() > nowMs;
-          const canModify = isEligibleStatus && isUpcoming;
-          const isListingActive =
-            Boolean(session.listing) && session.listing.isActive !== false;
-
-          const availableSlots = session.listing?.availableSlots || [];
-          const listingId = session.listing?._id;
-          const bookedSlotIds = new Set(
-            ((listingId && bookedSlotsByListing[listingId]) || []).map(String)
-          );
-          const busyIntervals = (tutorId && tutorBusyIntervals[String(tutorId)]) || [];
-
-          const otherSlots = availableSlots.filter((slot) => {
-            if (String(slot._id) === String(session.slotId)) return false;
-            const slotStartMs = new Date(slot.startsAt).getTime();
-            const slotEndMs = new Date(slot.endsAt).getTime();
-            if (slotStartMs <= nowMs) return false;
-            if (bookedSlotIds.has(String(slot._id))) return false;
-            const overlapsTutorBooking = busyIntervals.some(
-              (interval) =>
-                String(interval.requestId) !== String(session._id) &&
-                slotStartMs < new Date(interval.endsAt).getTime() &&
-                slotEndMs > new Date(interval.startsAt).getTime()
-            );
-            return !overlapsTutorBooking;
-          });
-
-          return (
-            <div className="session-card" key={session._id}>
-              <h2>{session.listing?.title || 'Tutoring session'}</h2>
-              <p>Subject: {session.listing?.subject || 'N/A'}</p>
-              <p>Tutor: {session.listing?.tutor?.name || 'Unknown'}</p>
-              <p>
-                Date: {new Date(session.scheduledAt).toLocaleString()}
-                {session.scheduledEndAt
-                  ? ` - ${new Date(session.scheduledEndAt).toLocaleTimeString()}`
-                  : ''}
-              </p>
-
-              <p>
-                Status:{' '}
-                <span
-                  className={`request-status ${(session.status || '').toLowerCase()}`}
-                >
-                  {session.status}
-                </span>
-              </p>
-
-              {calendarStatus.connected && (
-                <div className="calendar-session-status">
-                  {session.calendarSync?.studentEventId ? (
-                    <span className="session-note">
-                      Synced to Google Calendar ({session.calendarSync.syncedStatus || session.status})
-                    </span>
-                  ) : session.status === 'Accepted' ? (
-                    <span className="session-note">Not yet synced to Google Calendar.</span>
-                  ) : null}
-                  {session.calendarSync?.lastError && (
-                    <span className="session-error">
-                      {' '}
-                      Calendar error: {session.calendarSync.lastError}
-                    </span>
-                  )}
-                  {session.status === 'Accepted' && isUpcoming && (
-                    <button
-                      type="button"
-                      className="sync-button"
-                      disabled={actionLoading}
-                      onClick={() => handleSyncSession(session._id)}
-                    >
-                      {session.calendarSync?.studentEventId ? 'Re-sync Calendar' : 'Sync to Calendar'}
-                    </button>
-                  )}
-                </div>
+          {(feedback || (error && !localValidation) || needsRefresh) && (
+            <div className="booking-feedback">
+              {feedback && (
+                <Alert tone={callbackUnverified ? 'info' : 'success'}>
+                  {callbackUnverified ? 'Google Calendar authorization returned. The connection status could not be confirmed.' : feedback}
+                </Alert>
               )}
-
-              {/* Open the conversation for this tutoring request */}
-              <div style={{ marginTop: '12px' }}>
-                <Link
-                  to={`/chat/${session._id}`}
-                  className="message-button"
-                >
-                  Message Tutor
-                </Link>
-              </div>
-
-              {isEligibleStatus && !isUpcoming && (
-                <p className="session-note">
-                  This session time has already passed and can no longer be modified.
-                </p>
-              )}
-
-              {canModify && (
-                <div className="session-actions">
-                  {reschedulingId === session._id && isListingActive ? (
-                    <>
-                      {otherSlots.length === 0 ? (
-                        <p className="session-note">
-                          No available future time slots for this listing.
-                        </p>
-                      ) : (
-                        <>
-                          <label htmlFor={`slot-select-${session._id}`}>
-                            Choose a new time slot:
-                          </label>
-
-                          <select
-                            id={`slot-select-${session._id}`}
-                            value={selectedSlotId}
-                            onChange={(e) => setSelectedSlotId(e.target.value)}
-                          >
-                            <option value="">-- Select a time slot --</option>
-
-                            {otherSlots.map((slot) => (
-                              <option key={slot._id} value={slot._id}>
-                                {new Date(slot.startsAt).toLocaleString()} -{' '}
-                                {new Date(slot.endsAt).toLocaleTimeString()}
-                              </option>
-                            ))}
-                          </select>
-
-                          <button
-                            type="button"
-                            className="confirm-button"
-                            disabled={actionLoading || needsRefresh}
-                            onClick={() => handleConfirmReschedule(session)}
-                          >
-                            Confirm Reschedule
-                          </button>
-                        </>
-                      )}
-
-                      <button
-                        type="button"
-                        className="close-button"
-                        disabled={actionLoading}
-                        onClick={() => setReschedulingId(null)}
-                      >
-                        Close
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        className="reschedule-button"
-                        disabled={actionLoading || needsRefresh || !isListingActive}
-                        title={
-                          !isListingActive
-                            ? 'This listing is inactive and cannot be rescheduled.'
-                            : undefined
-                        }
-                        onClick={() => handleOpenReschedule(session)}
-                      >
-                        Reschedule
-                      </button>
-
-                      <button
-                        type="button"
-                        className="cancel-button"
-                        disabled={actionLoading || needsRefresh}
-                        onClick={() => handleCancelSession(session)}
-                      >
-                        Cancel Session
-                      </button>
-
-                      {!isListingActive && (
-                        <span className="session-note">
-                          Listing is inactive — rescheduling is disabled.
-                        </span>
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
-
-              {session.status === 'Completed' && tutorId && (
-                <div style={{ marginTop: '12px' }}>
-                  <Link to={`/review/${session._id}/${tutorId}`}>
-                    Write Review
-                  </Link>
+              {error && !localValidation && <Alert tone="error">{error}</Alert>}
+              {needsRefresh && (
+                <div>
+                  <button type="button" className="ui-button ui-button--outline" disabled={actionLoading}
+                    onClick={retrySessionRefresh}>
+                    {actionLoading ? 'Refreshing My Sessions…' : 'Refresh My Sessions'}
+                  </button>
                 </div>
               )}
             </div>
-          );
-        })
+          )}
+
+          {sessions.length === 0 && !error && (
+            <PageState title="You haven’t requested any tutoring sessions yet" />
+          )}
+          <div className="booking-grid">
+            {sessions.map((session) => {
+              const tutorId = session.listing?.tutor?._id;
+              const isEligibleStatus =
+                session.status === 'Pending' || session.status === 'Accepted';
+              const isUpcoming = new Date(session.scheduledAt).getTime() > nowMs;
+              const canModify = isEligibleStatus && isUpcoming;
+              const isListingActive =
+                Boolean(session.listing) && session.listing.isActive !== false;
+
+              const availableSlots = session.listing?.availableSlots || [];
+              const listingId = session.listing?._id;
+              const bookedSlotIds = new Set(
+                ((listingId && bookedSlotsByListing[listingId]) || []).map(String)
+              );
+              const busyIntervals = (tutorId && tutorBusyIntervals[String(tutorId)]) || [];
+
+              const otherSlots = availableSlots.filter((slot) => {
+                if (String(slot._id) === String(session.slotId)) return false;
+                const slotStartMs = new Date(slot.startsAt).getTime();
+                const slotEndMs = new Date(slot.endsAt).getTime();
+                if (slotStartMs <= nowMs) return false;
+                if (bookedSlotIds.has(String(slot._id))) return false;
+                const overlapsTutorBooking = busyIntervals.some(
+                  (interval) =>
+                    String(interval.requestId) !== String(session._id) &&
+                    slotStartMs < new Date(interval.endsAt).getTime() &&
+                    slotEndMs > new Date(interval.startsAt).getTime()
+                );
+                return !overlapsTutorBooking;
+              });
+
+              return (
+                <article className="ui-card booking-card session-card" key={session._id}>
+                  <BookingDetails listing={session.listing} status={session.status} person={session.listing?.tutor}
+                    role="Tutor" startsAt={session.scheduledAt} endsAt={session.scheduledEndAt} />
+
+                  {calendarStatus.connected && (session.calendarSync?.studentEventId || session.calendarSync?.lastError ||
+                      session.status === 'Accepted') && (
+                    <div className="booking-calendar-session">
+                      {session.calendarSync?.studentEventId ? (
+                        <p className="booking-note">
+                          Synced to Google Calendar ({session.calendarSync.syncedStatus || session.status})
+                        </p>
+                      ) : session.status === 'Accepted' ? (
+                        <p className="booking-note">Not yet synced to Google Calendar.</p>
+                      ) : null}
+                      {session.calendarSync?.lastError && (
+                        <Alert tone="error">Calendar error: {session.calendarSync.lastError}</Alert>
+                      )}
+                      {session.status === 'Accepted' && isUpcoming && (
+                        <button type="button" className="ui-button ui-button--outline" disabled={actionLoading}
+                          onClick={() => handleSyncSession(session._id)}>
+                        {syncingSessionId === session._id ? 'Synchronizing…' :
+                          session.calendarSync?.studentEventId ? 'Re-sync Calendar' : 'Sync to Calendar'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {isEligibleStatus && !isUpcoming && (
+                    <p className="booking-note">This session time has already passed and can no longer be modified.</p>
+                  )}
+
+                  {canModify && reschedulingId === session._id && isListingActive ? (
+                    <div className="booking-reschedule">
+                      <h3>Reschedule session</h3>
+                      {otherSlots.length === 0 ? (
+                        <p className="booking-note">No available future time slots for this listing.</p>
+                      ) : (
+                        <FormField label="Choose a new time slot">
+                          <select id={`slot-select-${session._id}`} value={selectedSlotId}
+                            disabled={actionLoading || needsRefresh}
+                            onChange={event => setSelectedSlotId(event.target.value)}>
+                            <option value="">Select a time slot</option>
+                            {otherSlots.map(slot => (
+                              <option key={slot._id} value={slot._id}>{formatBookingSlot(slot.startsAt, slot.endsAt)}</option>
+                            ))}
+                          </select>
+                        </FormField>
+                      )}
+                      {localValidation && <Alert tone="error">{error}</Alert>}
+                      <div className="ui-actions">
+                        {otherSlots.length > 0 && (
+                          <button type="button" className="ui-button" disabled={actionLoading || needsRefresh}
+                            onClick={() => handleConfirmReschedule(session)}>
+                            Confirm Reschedule
+                          </button>
+                        )}
+                        <button type="button" className="ui-button ui-button--outline" disabled={actionLoading}
+                          onClick={() => setReschedulingId(null)}>
+                          Cancel Editing
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="ui-actions">
+                    {canModify && !(reschedulingId === session._id && isListingActive) && (
+                      <>
+                        <button type="button" className="ui-button" disabled={actionLoading || needsRefresh || !isListingActive}
+                          title={!isListingActive ? 'This listing is inactive and cannot be rescheduled.' : undefined}
+                          onClick={() => handleOpenReschedule(session)}>
+                          Reschedule
+                        </button>
+                        <button type="button" className="ui-button ui-button--destructive"
+                          disabled={actionLoading || needsRefresh} onClick={() => handleCancelSession(session)}>
+                          Cancel Session
+                        </button>
+                      </>
+                    )}
+                    <Link to={`/chat/${session._id}`} className="ui-button ui-button--secondary"
+                      state={{ participantName: session.listing?.tutor?.name, listingTitle: session.listing?.title }}>
+                      Message Tutor
+                    </Link>
+                    {session.status === 'Completed' && tutorId && (
+                      <Link className="ui-button ui-button--outline" to={`/review/${session._id}/${tutorId}`}
+                        state={{ participantName: session.listing?.tutor?.name, listingTitle: session.listing?.title }}>
+                        Write Review
+                      </Link>
+                    )}
+                  </div>
+                  {canModify && !isListingActive && (
+                    <p className="booking-note">
+                      {session.listing ? 'Listing is inactive — rescheduling is disabled.' : 'Listing is unavailable — rescheduling is disabled.'}
+                    </p>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </>
       )}
     </div>
   );

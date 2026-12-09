@@ -1,16 +1,22 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import BookingDetails from '../components/booking/BookingDetails';
+import BookingSummary from '../components/booking/BookingSummary';
+import Alert from '../components/ui/Alert';
+import FormField from '../components/ui/FormField';
+import PageHeader from '../components/ui/PageHeader';
+import PageState from '../components/ui/PageState';
+import './Booking.css';
 import './IncomingRequests.css';
 
 const requestsUrl = 'http://localhost:3000/api/session-requests';
 const statuses = ['All', 'Pending', 'Accepted', 'Rejected', 'Completed', 'Cancelled'];
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 const actions = {
-    Accepted: { label: 'Accept', progress: 'Accepting…', className: 'accept-button' },
-    Rejected: { label: 'Reject', progress: 'Rejecting…', className: 'reject-button' },
-    Completed: { label: 'Mark as Completed', progress: 'Completing…', className: 'complete-button' }
+    Accepted: { label: 'Accept', progress: 'Accepting…', className: 'ui-button booking-action-positive' },
+    Rejected: { label: 'Reject', progress: 'Rejecting…', className: 'ui-button ui-button--destructive' },
+    Completed: { label: 'Mark as Completed', progress: 'Completing…', className: 'ui-button' }
 };
 
 const readClock = () => Date.now();
@@ -85,7 +91,7 @@ function responseError(status, message) {
 }
 
 function RequestCard({ request, now, busy, operation, onUpdate }) {
-    const { start, end, verified } = getSchedule(request);
+    const { start, verified } = getSchedule(request);
     const canReject = request.status === 'Pending';
     const canComplete = request.status === 'Accepted';
     const blocker = unavailableReason(request, now);
@@ -110,39 +116,27 @@ function RequestCard({ request, now, busy, operation, onUpdate }) {
     }
 
     return (
-        <article className="request-card">
-            <h2>{request.listing?.title || 'Tutoring session'}</h2>
-            <p>Student: {request.student?.name || 'Student unavailable'}</p>
-            <p>Email: {request.student?.email || 'Unavailable'}</p>
-            <p>Subject: {request.listing?.subject || 'Unavailable'}</p>
-            <p>Mode: {request.listing?.mode || 'Unavailable'}</p>
-            <p>Scheduled start: {Number.isFinite(start) ? dateFormat.format(start) : 'Unavailable'}</p>
-            <p>Scheduled end: {verified ? dateFormat.format(end) : 'Unavailable'}</p>
-            <p>Message: {request.message || 'No message'}</p>
+        <article className="ui-card booking-card request-card">
+            <BookingDetails listing={request.listing} status={request.status} person={request.student}
+                role="Student" startsAt={Number.isFinite(start) ? request.scheduledAt : null}
+                endsAt={verified ? request.scheduledEndAt : null} contact />
 
-            <span className={`request-status ${request.status?.toLowerCase() ?? ''}`}>
-                {request.status || 'Unknown'}
-            </span>
+            <div className="request-message">
+                <h3>Student message</h3>
+                <p>{request.message || 'No message'}</p>
+            </div>
 
-            {/* Open the conversation with this student */}
-            <div style={{ marginTop: '12px', marginBottom: '12px' }}>
-                <Link
-                    to={`/chat/${request._id}`}
-                    className="message-button"
-                >
+            {warning && <p id={warningId} className="ui-alert request-warning">{warning}</p>}
+
+            <div className="ui-actions">
+                {canReject && actionButton('Accepted', Boolean(blocker))}
+                {canReject && actionButton('Rejected')}
+                {canComplete && actionButton('Completed', Boolean(blocker))}
+                <Link to={`/chat/${request._id}`} className="ui-button ui-button--secondary"
+                    state={{ participantName: request.student?.name, listingTitle: request.listing?.title, from: '/incoming-requests' }}>
                     Message Student
                 </Link>
             </div>
-
-            {warning && <p id={warningId} className="request-warning">{warning}</p>}
-
-            {(canReject || canComplete) && (
-                <div className="request-actions">
-                    {canReject && actionButton('Accepted', Boolean(blocker))}
-                    {canReject && actionButton('Rejected')}
-                    {canComplete && actionButton('Completed', Boolean(blocker))}
-                </div>
-            )}
         </article>
     );
 }
@@ -319,65 +313,56 @@ function IncomingRequests() {
         request => filter === 'All' || request.status === filter
     );
 
+    const counts = statuses.slice(1).map(status => ({
+        label: status,
+        status,
+        count: requests.filter(request => request.status === status).length,
+    }));
+
     return (
-        <div className="incoming-requests">
-            <h1>Incoming Requests</h1>
-            <p>Manage your tutoring session requests.</p>
+        <div className="booking-page incoming-requests">
+            <PageHeader title="Incoming Requests"
+                description="Review requests from students and manage the status of your tutoring sessions." />
 
-            {error && <p className="request-error" role="alert">{error}</p>}
-            {refreshError && <p className="request-error" role="alert">{refreshError}</p>}
-            {message && <p className="request-success" role="status">{message}</p>}
+            {(error || refreshError || message) && (
+                <div className="booking-feedback">
+                    {error && <Alert tone="error">{error}</Alert>}
+                    {refreshError && <Alert tone="error">{refreshError}</Alert>}
+                    {message && <Alert tone="success">{message}</Alert>}
+                </div>
+            )}
 
-            <div className="request-summary">
-                {['Pending', 'Accepted', 'Completed'].map(status => (
-                    <div key={status}>
-                        <h3>{status}</h3>
-                        <p>{requests.filter(request => request.status === status).length}</p>
-                    </div>
-                ))}
-            </div>
+            {!loading && (!needsRefresh || requests.length > 0) && (
+                <BookingSummary label="Incoming request counts" counts={counts} />
+            )}
 
-            <div className="request-toolbar">
-                <div className="request-filter">
-                    <label htmlFor="status-filter">Filter by status:</label>
-                    <select
-                        id="status-filter"
-                        value={filter}
-                        onChange={event => setFilter(event.target.value)}
-                    >
+            <div className="ui-panel request-toolbar">
+                <FormField label="Filter by status">
+                    <select id="status-filter" value={filter} onChange={event => setFilter(event.target.value)}>
                         {statuses.map(status => <option key={status}>{status}</option>)}
                     </select>
-                </div>
-
-                <button
-                    type="button"
-                    className="refresh-button"
-                    disabled={busy}
-                    onClick={refresh}
-                >
+                </FormField>
+                <button type="button" className="ui-button ui-button--outline" disabled={busy} onClick={refresh}>
                     {operation?.type === 'refresh' && !loading ? 'Refreshing…' : 'Refresh Requests'}
                 </button>
             </div>
 
-            {loading && <p role="status">Loading requests...</p>}
-
+            {loading && <PageState kind="loading" title="Loading incoming requests…" />}
+            {!loading && needsRefresh && requests.length > 0 && (
+                <Alert tone="warning">Refresh requests to verify their current status before taking another action.</Alert>
+            )}
             {!loading && !needsRefresh && filteredRequests.length === 0 && (
-                <p>No incoming requests found.</p>
+                <PageState title={requests.length ? 'No requests match this status' : 'No incoming requests yet'} />
             )}
 
-            {filteredRequests.map(request => (
-                <RequestCard
-                    key={request._id}
-                    request={request}
-                    now={now}
-                    busy={busy || needsRefresh}
-                    operation={operation}
-                    onUpdate={updateStatus}
-                />
-            ))}
+            <div className="booking-grid">
+                {filteredRequests.map(request => (
+                    <RequestCard key={request._id} request={request} now={now}
+                        busy={busy || needsRefresh} operation={operation} onUpdate={updateStatus} />
+                ))}
+            </div>
         </div>
     );
 }
 
 export default IncomingRequests;
-

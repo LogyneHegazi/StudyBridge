@@ -2,69 +2,111 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { authHeader, handleExpiredLogin } from '../services/auth';
 import TutorReviews from '../components/TutorReviews';
+import { ListingMode, TutorAvatar } from '../components/listings/ListingMeta';
+import PageHeader from '../components/ui/PageHeader';
+import PageState from '../components/ui/PageState';
+import './Listings.css';
+import './TutorProfile.css';
 
-function TutorProfile() {
-  // The tutor's id from the address, e.g. /tutors/6aded97a...
-  const { id } = useParams();
+export default function TutorProfile() {
+    const { id } = useParams();
+    const [result, setResult] = useState(null);
 
-  const [profile, setProfile] = useState(null);
-  const [listings, setListings] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+    useEffect(() => {
+        const controller = new AbortController();
 
-  // Load the profile when the page opens, and again if the id in the address changes
-  useEffect(() => {
-    fetch(`http://localhost:3000/api/profiles/${id}`, { headers: authHeader() })
-      .then(async (res) => {
-        if (handleExpiredLogin(res)) return;
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.message); // e.g. "Tutor not found"
-        setProfile(data.profile);
-        setListings(data.listings);
-      })
-      .catch((err) => setError(err.message || 'Could not reach the server'))
-      .finally(() => setLoading(false));
-  }, [id]);
+        fetch(`http://localhost:3000/api/profiles/${id}`, {
+            headers: authHeader(),
+            signal: controller.signal,
+        })
+            .then(async response => {
+                if (controller.signal.aborted || handleExpiredLogin(response)) return;
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.message || 'Could not load this tutor profile.');
+                if (!controller.signal.aborted) {
+                    setResult({ id, profile: data.profile, listings: data.listings || [] });
+                }
+            })
+            .catch(error => {
+                if (!controller.signal.aborted) setResult({ id, error: error.message || 'Could not reach the server.' });
+            });
 
-  if (loading) return <p style={{ padding: '40px 20px' }}>Loading...</p>;
-  if (error) return <p style={{ padding: '40px 20px', color: 'red' }}>{error}</p>;
-  if (!profile) return null;
+        return () => controller.abort();
+    }, [id]);
 
-  return (
-    <main style={{ padding: '40px 20px', maxWidth: '700px', margin: '0 auto', fontFamily: 'sans-serif' }}>
-      <h2>{profile.name}</h2>
+    const current = result?.id === id ? result : null;
+    if (!current || !current.profile) {
+        return (
+            <div className="tutor-profile">
+                <PageHeader title="Tutor Profile" />
+                {current
+                    ? <PageState kind="error" title="Tutor profile unavailable" description={current.error || 'No tutor profile was returned.'} />
+                    : <PageState kind="loading" title="Loading tutor profile…" />}
+            </div>
+        );
+    }
 
-      <p><strong>University:</strong> {profile.university || 'Not added yet'}</p>
-      <p><strong>Major:</strong> {profile.major || 'Not added yet'}</p>
-      <p><strong>Academic year:</strong> {profile.academicYear || 'Not added yet'}</p>
+    const { profile, listings } = current;
+    const subjects = profile.subjects || [];
+    const academicDetails = [
+        ['University', profile.university],
+        ['Major', profile.major],
+        ['Academic year', profile.academicYear],
+    ];
 
-      <h3>Academic background</h3>
-      <p>{profile.academicBackground || 'Not added yet'}</p>
+    return (
+        <div className="tutor-profile">
+            <div className="ui-card tutor-identity">
+                <TutorAvatar name={profile.name} />
+                <div className="tutor-identity-copy">
+                    <PageHeader title={profile.name || 'Tutor Profile'} />
+                </div>
+                <Link className="ui-button" to="/browse-listings">Browse listings to book</Link>
+            </div>
 
-      <h3>Subject specialties</h3>
-      {profile.subjects.length === 0 ? (
-        <p>Not added yet</p>
-      ) : (
-        <p>{profile.subjects.join(' · ')}</p>
-      )}
+            <dl className="tutor-facts ui-panel">
+                {academicDetails.map(([label, value]) => (
+                    <div key={label}>
+                        <dt>{label}</dt>
+                        <dd>{value || 'Not added yet'}</dd>
+                    </div>
+                ))}
+            </dl>
 
-      <h3>Tutoring listings</h3>
-      {listings.length === 0 ? (
-        <p>This tutor has no active listings right now.</p>
-      ) : (
-        listings.map((listing) => (
-          <div key={listing._id} style={{ borderTop: '1px solid #ccc', padding: '10px 0' }}>
-            <p style={{ margin: 0 }}><strong>{listing.title}</strong></p>
-            <p style={{ margin: '5px 0' }}>Subject: {listing.subject} · Mode: {listing.mode}</p>
-            <p style={{ margin: 0 }}>{listing.description}</p>
-          </div>
-        ))
-      )}
-      <p><Link to="/browse-listings">Book a session in Browse Listings</Link></p>
+            <div className="tutor-topics">
+                <section className="ui-card">
+                    <h2>Academic background</h2>
+                    <p>{profile.academicBackground || 'No academic background provided yet.'}</p>
+                </section>
+                <section className="ui-card">
+                    <h2>Subject specialties</h2>
+                    {subjects.length ? (
+                        <ul className="tutor-tags">
+                            {subjects.map((subject, index) => <li key={index} className="listing-subject">{subject}</li>)}
+                        </ul>
+                    ) : <p>No subjects added yet.</p>}
+                </section>
+            </div>
 
-      <TutorReviews tutorId={profile.id} />
-    </main>
-  );
+            <section className="tutor-listings">
+                <h2>Active tutoring listings</h2>
+                {listings.length ? (
+                    <div className="market-grid">
+                        {listings.map(listing => (
+                            <article key={listing._id} className="ui-card market-card">
+                                <div className="listing-meta">
+                                    <span className="listing-subject">{listing.subject}</span>
+                                    <ListingMode mode={listing.mode} />
+                                </div>
+                                <h3>{listing.title}</h3>
+                                <p className="listing-description">{listing.description}</p>
+                            </article>
+                        ))}
+                    </div>
+                ) : <PageState title="No active listings" description="This tutor has no active listings right now." />}
+            </section>
+
+            <TutorReviews key={profile.id} tutorId={profile.id} />
+        </div>
+    );
 }
-
-export default TutorProfile;
