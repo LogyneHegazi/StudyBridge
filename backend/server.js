@@ -17,6 +17,8 @@ const notificationRoutes = require('./routes/notificationRoutes');
 const messageRoutes = require('./routes/messageRoutes');
 const profileRoutes = require('./routes/profileRoutes');
 const calendarRoutes = require('./routes/calendarRoutes');
+const paymentRoutes = require('./routes/paymentRoutes');
+const { stripeWebhook } = require('./controllers/paymentController');
 const { startReminderScheduler } = require('./services/reminderService');
 
 const { Notification } = require('./models/Notification');
@@ -26,6 +28,10 @@ const Message = require('./models/Message');
 const app = express();
 
 app.use(cors());
+
+// Stripe webhook needs the raw body to check Stripe's signature, so it comes before express.json()
+app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), stripeWebhook);
+
 app.use(express.json());
 
 // Health check
@@ -42,6 +48,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api/profiles', profileRoutes);
 app.use('/api/calendar', calendarRoutes);
+app.use('/api/payments', paymentRoutes);
 
 // HTTP server
 const httpServer = http.createServer(app);
