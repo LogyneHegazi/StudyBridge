@@ -9,6 +9,8 @@ import Alert from '../components/ui/Alert';
 import FormField from '../components/ui/FormField';
 import PageHeader from '../components/ui/PageHeader';
 import PageState from '../components/ui/PageState';
+import PaymentBox from '../components/payments/PaymentBox';
+import { confirmPayment, getMyPayments, getPaymentConfig, startCheckout, REFUND_WINDOW_HOURS } from '../services/paymentService';
 import './Booking.css';
 import './MySessions.css';
 
@@ -37,6 +39,11 @@ async function fetchCalendarStatus() {
   return response.json();
 }
 
+// Hours from now until a date (used for the refund rule when cancelling)
+function hoursUntil(value) {
+  return (new Date(value).getTime() - Date.now()) / 3600000;
+}
+
 function MySessions() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [sessions, setSessions] = useState([]);
@@ -58,7 +65,9 @@ function MySessions() {
   const [feedback, setFeedback] = useState(() =>
     searchParams.get('calendar') === 'connected'
       ? calendarCallbackFeedback
-      : ''
+      : searchParams.get('payment') === 'cancelled'
+        ? 'Payment cancelled. You were not charged.'
+        : ''
   );
 
   const [reschedulingId, setReschedulingId] = useState(null);
@@ -66,6 +75,67 @@ function MySessions() {
   const [actionLoading, setActionLoading] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [syncingSessionId, setSyncingSessionId] = useState(null);
+  const [paymentsBySession, setPaymentsBySession] = useState({});
+  const [paymentsEnabled, setPaymentsEnabled] = useState(false);
+  const [payingId, setPayingId] = useState(null);
+
+  const refreshPayments = async () => {
+    try {
+      const { payments } = await getMyPayments();
+      setPaymentsBySession(Object.fromEntries((payments || []).map(payment => [String(payment.sessionRequest), payment])));
+    } catch {
+      // Payments are extra information: the sessions list still works without them
+    }
+  };
+
+  // Load payment information, and confirm the payment when Stripe sends the student back here
+  useEffect(() => {
+    const result = searchParams.get('payment');
+    const checkoutSessionId = searchParams.get('checkout_session_id');
+    if (result) {
+      setSearchParams({}, { replace: true });
+    }
+
+    const loadPayments = async () => {
+      try {
+        const config = await getPaymentConfig();
+        setPaymentsEnabled(Boolean(config.enabled));
+      } catch {
+        setPaymentsEnabled(false);
+      }
+
+      if (result === 'success' && checkoutSessionId) {
+        try {
+          const data = await confirmPayment(checkoutSessionId);
+          if (data.paid) setFeedback('Payment received. Your session is paid.');
+          else if (data.refunded) setError('This session was cancelled before the payment arrived, so the payment was refunded.');
+          else setFeedback('Your payment is still being processed. Refresh this page in a moment.');
+        } catch (err) {
+          setError(err.message);
+        }
+      }
+
+      await refreshPayments();
+    };
+
+    loadPayments();
+  }, [searchParams, setSearchParams]);
+
+  const handlePay = async (session) => {
+    if (payingId) return;
+    try {
+      setPayingId(session._id);
+      setError('');
+      setFeedback('');
+      // The server decides the amount from the booking; the browser only says which session
+      const { url } = await startCheckout(session._id);
+      window.location.assign(url);
+    } catch (err) {
+      setError(err.message);
+      setPayingId(null);
+      await refreshPayments();
+    }
+  };
 
   const refreshSessions = async ({ preserveError = false } = {}) => {
     try {
@@ -171,7 +241,13 @@ function MySessions() {
 
   const handleCancelSession = async (session) => {
     if (actionLoading || needsRefresh) return;
-    if (!window.confirm('Are you sure you want to cancel this tutoring session?')) {
+    const paid = paymentsBySession[session._id]?.status === 'Paid';
+    const hoursLeft = hoursUntil(session.scheduledAt);
+    const refundText = !paid ? ''
+      : hoursLeft >= REFUND_WINDOW_HOURS
+        ? '\n\nYou paid for this session. Cancelling now gives you a full refund.'
+        : `\n\nYou paid for this session. It starts in less than ${REFUND_WINDOW_HOURS} hours, so the payment will NOT be refunded.`;
+    if (!window.confirm(`Are you sure you want to cancel this tutoring session?${refundText}`)) {
       return;
     }
 
@@ -196,6 +272,7 @@ function MySessions() {
       } else {
         setFeedback(result.data.message || 'Session cancelled.');
         await refreshConfirmedBooking();
+        await refreshPayments();
       }
     } catch (err) {
       setError(err.message);
@@ -406,6 +483,10 @@ function MySessions() {
                 <article className="ui-card booking-card session-card" key={session._id}>
                   <BookingDetails listing={session.listing} status={session.status} person={session.listing?.tutor}
                     role="Tutor" startsAt={session.scheduledAt} endsAt={session.scheduledEndAt} />
+
+                  <PaymentBox session={session} payment={paymentsBySession[session._id]}
+                    paymentsEnabled={paymentsEnabled} isUpcoming={isUpcoming}
+                    busy={payingId === session._id} onPay={() => handlePay(session)} />
 
                   {calendarStatus.connected && (session.calendarSync?.studentEventId || session.calendarSync?.lastError ||
                       session.status === 'Accepted') && (
