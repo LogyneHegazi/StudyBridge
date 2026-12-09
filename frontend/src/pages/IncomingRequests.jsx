@@ -7,6 +7,7 @@ import Alert from '../components/ui/Alert';
 import FormField from '../components/ui/FormField';
 import PageHeader from '../components/ui/PageHeader';
 import PageState from '../components/ui/PageState';
+import PriceTag from '../components/payments/PriceTag';
 import './Booking.css';
 import './IncomingRequests.css';
 
@@ -120,6 +121,12 @@ function RequestCard({ request, now, busy, operation, onUpdate }) {
             <BookingDetails listing={request.listing} status={request.status} person={request.student}
                 role="Student" startsAt={Number.isFinite(start) ? request.scheduledAt : null}
                 endsAt={verified ? request.scheduledEndAt : null} contact />
+            {request.price > 0 && (
+                <p className="payment-note">
+                    <PriceTag price={request.price} /> The student pays online after you accept. Paid sessions can be marked
+                    Completed only after payment.
+                </p>
+            )}
 
             <div className="request-message">
                 <h3>Student message</h3>
