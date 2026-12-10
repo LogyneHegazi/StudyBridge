@@ -66,384 +66,61 @@ StudyBridge is a peer-to-peer student tutoring platform built for university stu
 
 ## 5. Data model
 
-These are the active Mongoose models in `backend/models/`. Mongoose supplies a default `_id` unless the schema defines one explicitly. For `SessionRequest`, the default `__v` field is used as the booking revision. Booking mutations compare the expected revision, slot and status and increment the revision on success. `TutorBookingGuard` instead maintains its own `revision` field. `Product.js` and `Offer.js` contain only TODO comments and do not register models.
-
 ### User
 
-Stores identity, password hashes, academic profile information and the optional Google Calendar connection.
-
 ```js
-const mongoose = require('mongoose');
-
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  password: { type: String, required: true, select: false }, // stored hashed, never as plain text
-
-  // Tutor profile: empty at registration, filled in later on the Profile page
-  university: { type: String, default: '' },
-  major: { type: String, default: '' },
-  academicYear: { type: String, default: '' },
-  academicBackground: { type: String, default: '' },
-  subjects: { type: [String], default: [] }, // subject specialties, e.g. ["Python", "Statistics"]
-
-  // Google Calendar OAuth connection (tokens hidden from default queries)
-  googleCalendar: {
-    connected: { type: Boolean, default: false },
-    email: { type: String, default: '' },
-    calendarId: { type: String, default: 'primary' },
-    accessToken: { type: String, default: '', select: false },
-    refreshToken: { type: String, default: '', select: false },
-    tokenExpiry: { type: Date, default: null }
-  }
+  password: { type: String, required: true, select: false } // stored hashed, never as plain text
 }, { timestamps: true });
-
-module.exports = mongoose.model('User', userSchema);
 ```
 
 ### Review
 
-Stores one review per completed tutoring session and indexes tutor reviews.
-
 ```js
-const mongoose = require('mongoose');
-
 const reviewSchema = new mongoose.Schema({
-  // unique: one review per session. The database index also stops two
-  // submissions that arrive at the same time from both being saved.
   sessionRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'SessionRequest', required: true, unique: true },
   student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  tutor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-  rating: {
-    type: Number,
-    required: true,
-    min: 1,
-    max: 5,
-    validate: { validator: Number.isInteger, message: 'Rating must be a whole number from 1 to 5' }
-  },
-  comment: { type: String, required: true, trim: true, minlength: 1, maxlength: 1000 }
+  tutor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  rating: { type: Number, required: true, min: 1, max: 5 },
+  comment: { type: String, required: true }
 }, { timestamps: true });
-
-module.exports = mongoose.model('Review', reviewSchema);
 ```
 
 ### TutoringListing
 
-Stores a tutor’s offer, its delivery mode, price, embedded availability slots and active status.
-
 ```js
-const mongoose = require('mongoose');
-
 const tutoringListingSchema = new mongoose.Schema({
-
-    tutor: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User',
-        required: true
-    },
-
-    title: {
-        type: String,
-        required: true
-    },
-
-    subject: {
-        type: String,
-        required: true
-    },
-
-    description: {
-        type: String,
-        required: true
-    },
-
-    mode: {
-        type: String,
-        enum: ['Online', 'OnCampus'],
-        required: true
-    },
-
-    // Price per session in EGP. 0 means the session is free.
-    price: {
-        type: Number,
-        min: 0,
-        default: 0
-    },
-
-    availableSlots: [{
-        startsAt: {
-            type: Date,
-            required: true
-        },
-
-        endsAt: {
-            type: Date,
-            required: true
-        }
-    }],
-
-    isActive: {
-        type: Boolean,
-        default: true
-    }
-
+  tutor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  title: { type: String, required: true },
+  subject: { type: String, required: true },
+  description: { type: String, required: true },
+  mode: { type: String, enum: ['Online', 'OnCampus'], required: true },
+  availableSlots: [{
+    startsAt: { type: Date, required: true },
+    endsAt: { type: Date, required: true }
+  }],
+  isActive: { type: Boolean, default: true }
 }, { timestamps: true });
-
-module.exports = mongoose.model(
-    'TutoringListing',
-    tutoringListingSchema
-);
 ```
 
 ### SessionRequest
 
-Stores a student’s booking, the selected slot ID, scheduled interval, price snapshot, status and calendar sync metadata. The slot ID identifies an embedded listing slot.
-
 ```js
-const mongoose = require('mongoose');
-
 const sessionRequestSchema = new mongoose.Schema({
-  listing: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'TutoringListing',
-    required: true
-  },
-
-  student: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    required: true
-  },
-
-  slotId: {
-    type: mongoose.Schema.Types.ObjectId,
-    required: true
-  },
-
-  scheduledAt: {
-    type: Date,
-    required: true
-  },
-
-  scheduledEndAt: {
-    type: Date
-  },
-
-  message: {
-    type: String,
-    default: ''
-  },
-
-  // Price copied from the listing when the session is requested (0 = free).
-  // Later price changes on the listing do not change what this student pays.
-  price: {
-    type: Number,
-    min: 0,
-    default: 0
-  },
-
+  listing: { type: mongoose.Schema.Types.ObjectId, ref: 'TutoringListing', required: true },
+  student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  slotId: { type: mongoose.Schema.Types.ObjectId, required: true },
+  scheduledAt: { type: Date, required: true },
+  message: { type: String, default: '' },
   status: {
     type: String,
     enum: ['Pending', 'Accepted', 'Rejected', 'Cancelled', 'Completed'],
     default: 'Pending'
-  },
-
-  calendarSync: {
-    studentEventId: { type: String, default: null },
-    tutorEventId: { type: String, default: null },
-    syncedVersion: { type: Number, default: null },
-    syncedStatus: { type: String, default: null },
-    lastSyncedAt: { type: Date, default: null },
-    lastError: { type: String, default: '' }
   }
-
 }, { timestamps: true });
-
-module.exports = mongoose.model('SessionRequest', sessionRequestSchema);
 ```
-
-### Payment
-
-Stores one payment record per priced booking, with amounts in minor units (piastres for EGP) and Stripe Checkout, payment and refund references.
-
-```js
-const mongoose = require('mongoose');
-
-// One payment record per paid tutoring session.
-// No card details are ever stored here: the student types their card on
-// Stripe's own checkout page, and we only keep Stripe's reference ids.
-const paymentSchema = new mongoose.Schema({
-  // unique: a session can never get a second payment record
-  sessionRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'SessionRequest', required: true, unique: true },
-  student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-  tutor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-
-  // Amount in the smallest unit of the currency (piastres for EGP): 150 EGP = 15000
-  amount: {
-    type: Number,
-    required: true,
-    min: 1,
-    validate: { validator: Number.isInteger, message: 'Amount must be a whole number of minor units' }
-  },
-  currency: { type: String, required: true, lowercase: true },
-  provider: { type: String, enum: ['stripe'], default: 'stripe' },
-
-  status: {
-    type: String,
-    enum: ['Pending', 'Paid', 'RefundPending', 'Refunded', 'RefundFailed'],
-    default: 'Pending'
-  },
-
-  // Stripe Checkout details for the current attempt
-  attempt: { type: Number, default: 0 },
-  checkoutSessionId: { type: String, default: null },
-  checkoutUrl: { type: String, default: null },
-  checkoutExpiresAt: { type: Date, default: null },
-
-  // Filled in after Stripe confirms the payment
-  paymentIntentId: { type: String, default: null },
-  paidAt: { type: Date, default: null },
-
-  // Filled in when the money is returned
-  refundId: { type: String, default: null },
-  refundReason: { type: String, default: '' },
-  refundedAt: { type: Date, default: null },
-
-  lastError: { type: String, default: '' }
-}, { timestamps: true });
-
-paymentSchema.index({ checkoutSessionId: 1 }, { sparse: true });
-
-module.exports = mongoose.model('Payment', paymentSchema);
-```
-
-### Notification
-
-Stores per-recipient booking events, including reminders. The event key prevents duplicate events, and companion indexes support pagination and unread queries.
-
-```js
-const mongoose = require('mongoose');
-
-const eventTypes = Object.freeze({
-    REQUESTED: 'SESSION_REQUESTED',
-    ACCEPTED: 'SESSION_ACCEPTED',
-    REJECTED: 'SESSION_REJECTED',
-    COMPLETED: 'SESSION_COMPLETED',
-    RESCHEDULED: 'SESSION_RESCHEDULED',
-    CANCELLED: 'SESSION_CANCELLED',
-    REMINDER: 'SESSION_REMINDER'
-});
-
-const schema = new mongoose.Schema({
-    recipient: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-    sessionRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'SessionRequest', required: true },
-    type: { type: String, enum: Object.values(eventTypes), required: true },
-    title: { type: String, required: true, trim: true },
-    message: { type: String, required: true, trim: true },
-    requestVersion: { type: Number, required: true, min: 0, validate: Number.isSafeInteger },
-    eventKey: { type: String, required: true },
-    readAt: { type: Date, default: null },
-    createdAt: { type: Date, required: true, default: Date.now, immutable: true }
-}, { versionKey: false });
-
-schema.index({ eventKey: 1 }, { unique: true });
-schema.index({ recipient: 1, createdAt: -1, _id: -1 });
-schema.index({ recipient: 1, readAt: 1 });
-
-const Notification = mongoose.model('Notification', schema);
-module.exports = { Notification, eventTypes };
-```
-
-### TutorBookingGuard
-
-Uses the tutor ID as the document key. Booking transactions update its revision to coordinate operations for the same tutor.
-
-```js
-const mongoose = require('mongoose');
-
-// The tutor ID is the primary key, so all approvals for a tutor write the same document.
-const tutorBookingGuardSchema = new mongoose.Schema({
-    _id: mongoose.Schema.Types.ObjectId,
-    revision: { type: Number, required: true }
-}, { versionKey: false });
-
-module.exports = mongoose.model('TutorBookingGuard', tutorBookingGuardSchema);
-```
-
-### Conversation
-
-Stores one conversation per booking and references the student and tutor.
-
-```js
-const mongoose = require('mongoose');
-
-const conversationSchema = new mongoose.Schema({
-    sessionRequest: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'SessionRequest',
-        required: true,
-        unique: true
-    },
-    student: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User',
-        required: true
-    },
-    tutor: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User',
-        required: true
-    },
-    lastMessageAt: {
-        type: Date,
-        default: Date.now
-    }
-}, { timestamps: true });
-
-module.exports = mongoose.model('Conversation', conversationSchema);
-```
-
-### Message
-
-Stores chat text, the conversation and the sender, with timestamps for message history.
-
-```js
-const mongoose = require('mongoose');
-
-const messageSchema = new mongoose.Schema({
-    conversation: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'Conversation',
-        required: true
-    },
-    sender: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'User',
-        required: true
-    },
-    content: {
-        type: String,
-        required: true,
-        trim: true,
-        maxlength: 2000
-    }
-}, { timestamps: true });
-
-module.exports = mongoose.model('Message', messageSchema);
-```
-
-### Reviews and payments: the rules
-
-**Reviews (UC6).** Only the student who owns a completed session can review it. The server derives the tutor from the booked listing. The unique session index prevents duplicate reviews, including simultaneous submissions. Ratings must be whole numbers from 1 to 5. Comments are trimmed and must contain 1–1,000 characters. Only the author can edit or delete a review. Tutor profiles show written reviews and the average, and listing cards show rating summaries when reviews exist.
-
-**Payments.** The integration is intended for Stripe Checkout in a sandbox. Stripe hosts the card-entry page. Study Bridge stores payment and refund references, not card details. The implemented application rules are:
-
-- Listing prices are either free (0 EGP) or between 30 and 10,000 EGP. Students see the price before requesting a session. The booking retains the price it had when requested.
-- Checkout is available after acceptance and before the session starts. The server derives the amount from the booking and checks Stripe's payment status, amount and currency before recording a payment as paid.
-- Each booking has one payment record. A still-valid Checkout session can be reopened. The service attempts to refund a second successful payment for the same booking.
-- Completion of a priced session requires a paid payment record.
-- Student cancellation at least 24 hours before the scheduled start qualifies for a full refund. Later student cancellation does not. Tutor rejection of an already-paid session, and payment received after cancellation or rejection, trigger a full refund attempt.
-- Refund attempts can fail and are recorded as such. These are application rules. End-to-end Stripe checkout, webhooks and refunds require a separately configured sandbox and were not verified as part of the basic startup checks.
 
 ## 6. Run it locally
 
