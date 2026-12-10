@@ -41,7 +41,8 @@ const register = async (req, res) => {
 
     const existingUser = await User.findOne({ email: cleanEmail });
     if (existingUser) {
-      return res.status(400).json({ message: 'This email is already registered' });
+      // 409 Conflict: the email is already taken (as in Lab 9)
+      return res.status(409).json({ message: 'This email is already registered' });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -57,7 +58,7 @@ const register = async (req, res) => {
   } catch (error) {
     // 11000 means MongoDB found the same email twice (unique field)
     if (error.code === 11000) {
-      return res.status(400).json({ message: 'This email is already registered' });
+      return res.status(409).json({ message: 'This email is already registered' });
     }
     // The real error is printed in the backend terminal, never sent to the user
     console.error('Register error:', error);
