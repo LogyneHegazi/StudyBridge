@@ -66,130 +66,465 @@ StudyBridge is a peer-to-peer student tutoring platform built for university stu
 
 ## 5. Data model
 
+These are the active Mongoose models in `backend/models/`. Mongoose supplies a default `_id` unless the schema defines one explicitly. For `SessionRequest`, the default `__v` field is used as the booking revision. Booking mutations compare the expected revision, slot and status and increment the revision on success. `TutorBookingGuard` instead maintains its own `revision` field. `Product.js` and `Offer.js` contain only TODO comments and do not register models.
+
 ### User
 
+Stores identity, password hashes, academic profile information and the optional Google Calendar connection.
+
 ```js
+const mongoose = require('mongoose');
+
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  password: { type: String, required: true, select: false } // stored hashed, never as plain text
+  password: { type: String, required: true, select: false }, // stored hashed, never as plain text
+
+  // Tutor profile: empty at registration, filled in later on the Profile page
+  university: { type: String, default: '' },
+  major: { type: String, default: '' },
+  academicYear: { type: String, default: '' },
+  academicBackground: { type: String, default: '' },
+  subjects: { type: [String], default: [] }, // subject specialties, e.g. ["Python", "Statistics"]
+
+  // Google Calendar OAuth connection (tokens hidden from default queries)
+  googleCalendar: {
+    connected: { type: Boolean, default: false },
+    email: { type: String, default: '' },
+    calendarId: { type: String, default: 'primary' },
+    accessToken: { type: String, default: '', select: false },
+    refreshToken: { type: String, default: '', select: false },
+    tokenExpiry: { type: Date, default: null }
+  }
 }, { timestamps: true });
+
+module.exports = mongoose.model('User', userSchema);
 ```
 
 ### Review
 
+Stores one review per completed tutoring session and indexes tutor reviews.
+
 ```js
+const mongoose = require('mongoose');
+
 const reviewSchema = new mongoose.Schema({
+  // unique: one review per session. The database index also stops two
+  // submissions that arrive at the same time from both being saved.
   sessionRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'SessionRequest', required: true, unique: true },
   student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  tutor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  rating: { type: Number, required: true, min: 1, max: 5 }, // whole numbers only
-  comment: { type: String, required: true, trim: true, maxlength: 1000 }
+  tutor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  rating: {
+    type: Number,
+    required: true,
+    min: 1,
+    max: 5,
+    validate: { validator: Number.isInteger, message: 'Rating must be a whole number from 1 to 5' }
+  },
+  comment: { type: String, required: true, trim: true, minlength: 1, maxlength: 1000 }
 }, { timestamps: true });
+
+module.exports = mongoose.model('Review', reviewSchema);
 ```
 
 ### TutoringListing
 
+Stores a tutor’s offer, its delivery mode, price, embedded availability slots and active status.
+
 ```js
+const mongoose = require('mongoose');
+
 const tutoringListingSchema = new mongoose.Schema({
-  tutor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  title: { type: String, required: true },
-  subject: { type: String, required: true },
-  description: { type: String, required: true },
-  mode: { type: String, enum: ['Online', 'OnCampus'], required: true },
-  availableSlots: [{
-    startsAt: { type: Date, required: true },
-    endsAt: { type: Date, required: true }
-  }],
-  isActive: { type: Boolean, default: true }
+
+    tutor: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        required: true
+    },
+
+    title: {
+        type: String,
+        required: true
+    },
+
+    subject: {
+        type: String,
+        required: true
+    },
+
+    description: {
+        type: String,
+        required: true
+    },
+
+    mode: {
+        type: String,
+        enum: ['Online', 'OnCampus'],
+        required: true
+    },
+
+    // Price per session in EGP. 0 means the session is free.
+    price: {
+        type: Number,
+        min: 0,
+        default: 0
+    },
+
+    availableSlots: [{
+        startsAt: {
+            type: Date,
+            required: true
+        },
+
+        endsAt: {
+            type: Date,
+            required: true
+        }
+    }],
+
+    isActive: {
+        type: Boolean,
+        default: true
+    }
+
 }, { timestamps: true });
+
+module.exports = mongoose.model(
+    'TutoringListing',
+    tutoringListingSchema
+);
 ```
 
 ### SessionRequest
 
+Stores a student’s booking, the selected slot ID, scheduled interval, price snapshot, status and calendar sync metadata. The slot ID identifies an embedded listing slot.
+
 ```js
+const mongoose = require('mongoose');
+
 const sessionRequestSchema = new mongoose.Schema({
-  listing: { type: mongoose.Schema.Types.ObjectId, ref: 'TutoringListing', required: true },
-  student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  slotId: { type: mongoose.Schema.Types.ObjectId, required: true },
-  scheduledAt: { type: Date, required: true },
-  message: { type: String, default: '' },
+  listing: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'TutoringListing',
+    required: true
+  },
+
+  student: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true
+  },
+
+  slotId: {
+    type: mongoose.Schema.Types.ObjectId,
+    required: true
+  },
+
+  scheduledAt: {
+    type: Date,
+    required: true
+  },
+
+  scheduledEndAt: {
+    type: Date
+  },
+
+  message: {
+    type: String,
+    default: ''
+  },
+
+  // Price copied from the listing when the session is requested (0 = free).
+  // Later price changes on the listing do not change what this student pays.
+  price: {
+    type: Number,
+    min: 0,
+    default: 0
+  },
+
   status: {
     type: String,
     enum: ['Pending', 'Accepted', 'Rejected', 'Cancelled', 'Completed'],
     default: 'Pending'
+  },
+
+  calendarSync: {
+    studentEventId: { type: String, default: null },
+    tutorEventId: { type: String, default: null },
+    syncedVersion: { type: Number, default: null },
+    syncedStatus: { type: String, default: null },
+    lastSyncedAt: { type: Date, default: null },
+    lastError: { type: String, default: '' }
   }
+
 }, { timestamps: true });
+
+module.exports = mongoose.model('SessionRequest', sessionRequestSchema);
 ```
 
 ### Payment
 
+Stores one payment record per priced booking, with amounts in minor units (piastres for EGP) and Stripe Checkout, payment and refund references.
+
 ```js
+const mongoose = require('mongoose');
+
+// One payment record per paid tutoring session.
+// No card details are ever stored here: the student types their card on
+// Stripe's own checkout page, and we only keep Stripe's reference ids.
 const paymentSchema = new mongoose.Schema({
+  // unique: a session can never get a second payment record
   sessionRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'SessionRequest', required: true, unique: true },
-  student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  tutor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  amount: { type: Number, required: true },   // in piastres: 150 EGP = 15000
-  currency: { type: String, required: true }, // 'egp'
+  student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  tutor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+
+  // Amount in the smallest unit of the currency (piastres for EGP): 150 EGP = 15000
+  amount: {
+    type: Number,
+    required: true,
+    min: 1,
+    validate: { validator: Number.isInteger, message: 'Amount must be a whole number of minor units' }
+  },
+  currency: { type: String, required: true, lowercase: true },
   provider: { type: String, enum: ['stripe'], default: 'stripe' },
-  status: { type: String, enum: ['Pending', 'Paid', 'RefundPending', 'Refunded', 'RefundFailed'], default: 'Pending' },
-  checkoutSessionId: String, paymentIntentId: String, paidAt: Date,
-  refundId: String, refundReason: String, refundedAt: Date
+
+  status: {
+    type: String,
+    enum: ['Pending', 'Paid', 'RefundPending', 'Refunded', 'RefundFailed'],
+    default: 'Pending'
+  },
+
+  // Stripe Checkout details for the current attempt
+  attempt: { type: Number, default: 0 },
+  checkoutSessionId: { type: String, default: null },
+  checkoutUrl: { type: String, default: null },
+  checkoutExpiresAt: { type: Date, default: null },
+
+  // Filled in after Stripe confirms the payment
+  paymentIntentId: { type: String, default: null },
+  paidAt: { type: Date, default: null },
+
+  // Filled in when the money is returned
+  refundId: { type: String, default: null },
+  refundReason: { type: String, default: '' },
+  refundedAt: { type: Date, default: null },
+
+  lastError: { type: String, default: '' }
 }, { timestamps: true });
+
+paymentSchema.index({ checkoutSessionId: 1 }, { sparse: true });
+
+module.exports = mongoose.model('Payment', paymentSchema);
 ```
 
-`TutoringListing` and `SessionRequest` also have a `price` field (EGP, `0` = free). The booking keeps the price it had when it was requested.
+### Notification
+
+Stores per-recipient booking events, including reminders. The event key prevents duplicate events, and companion indexes support pagination and unread queries.
+
+```js
+const mongoose = require('mongoose');
+
+const eventTypes = Object.freeze({
+    REQUESTED: 'SESSION_REQUESTED',
+    ACCEPTED: 'SESSION_ACCEPTED',
+    REJECTED: 'SESSION_REJECTED',
+    COMPLETED: 'SESSION_COMPLETED',
+    RESCHEDULED: 'SESSION_RESCHEDULED',
+    CANCELLED: 'SESSION_CANCELLED',
+    REMINDER: 'SESSION_REMINDER'
+});
+
+const schema = new mongoose.Schema({
+    recipient: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    sessionRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'SessionRequest', required: true },
+    type: { type: String, enum: Object.values(eventTypes), required: true },
+    title: { type: String, required: true, trim: true },
+    message: { type: String, required: true, trim: true },
+    requestVersion: { type: Number, required: true, min: 0, validate: Number.isSafeInteger },
+    eventKey: { type: String, required: true },
+    readAt: { type: Date, default: null },
+    createdAt: { type: Date, required: true, default: Date.now, immutable: true }
+}, { versionKey: false });
+
+schema.index({ eventKey: 1 }, { unique: true });
+schema.index({ recipient: 1, createdAt: -1, _id: -1 });
+schema.index({ recipient: 1, readAt: 1 });
+
+const Notification = mongoose.model('Notification', schema);
+module.exports = { Notification, eventTypes };
+```
+
+### TutorBookingGuard
+
+Uses the tutor ID as the document key. Booking transactions update its revision to coordinate operations for the same tutor.
+
+```js
+const mongoose = require('mongoose');
+
+// The tutor ID is the primary key, so all approvals for a tutor write the same document.
+const tutorBookingGuardSchema = new mongoose.Schema({
+    _id: mongoose.Schema.Types.ObjectId,
+    revision: { type: Number, required: true }
+}, { versionKey: false });
+
+module.exports = mongoose.model('TutorBookingGuard', tutorBookingGuardSchema);
+```
+
+### Conversation
+
+Stores one conversation per booking and references the student and tutor.
+
+```js
+const mongoose = require('mongoose');
+
+const conversationSchema = new mongoose.Schema({
+    sessionRequest: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'SessionRequest',
+        required: true,
+        unique: true
+    },
+    student: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        required: true
+    },
+    tutor: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        required: true
+    },
+    lastMessageAt: {
+        type: Date,
+        default: Date.now
+    }
+}, { timestamps: true });
+
+module.exports = mongoose.model('Conversation', conversationSchema);
+```
+
+### Message
+
+Stores chat text, the conversation and the sender, with timestamps for message history.
+
+```js
+const mongoose = require('mongoose');
+
+const messageSchema = new mongoose.Schema({
+    conversation: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Conversation',
+        required: true
+    },
+    sender: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        required: true
+    },
+    content: {
+        type: String,
+        required: true,
+        trim: true,
+        maxlength: 2000
+    }
+}, { timestamps: true });
+
+module.exports = mongoose.model('Message', messageSchema);
+```
 
 ### Reviews and payments: the rules
 
-**Reviews (UC6).** A student can review a session only if the session exists, is their own and has the status `Completed`. The tutor is read from the booked listing, never from the browser. One review per session: a unique index also blocks two submissions sent at the same moment. Ratings are whole numbers from 1 to 5 and comments cannot be empty. Only the author can edit or delete a review. Tutor profiles show all reviews and the average rating. Listing cards show the average rating.
+**Reviews (UC6).** Only the student who owns a completed session can review it. The server derives the tutor from the booked listing. The unique session index prevents duplicate reviews, including simultaneous submissions. Ratings must be whole numbers from 1 to 5. Comments are trimmed and must contain 1–1,000 characters. Only the author can edit or delete a review. Tutor profiles show written reviews and the average, and listing cards show rating summaries when reviews exist.
 
-**Payments.** Stripe Checkout in test mode (sandbox). Students type card details on Stripe's own page, so this app never sees or stores card numbers.
+**Payments.** The integration is intended for Stripe Checkout in a sandbox. Stripe hosts the card-entry page. Study Bridge stores payment and refund references, not card details. The implemented application rules are:
 
-- A tutor sets a price per session on the listing: `0` for free, or 30 to 10,000 EGP.
-- Students see the price before they request a session. They pay after the tutor accepts and before the session starts.
-- The server takes the amount from the booking, and checks with Stripe that the payment succeeded and that the amount and currency match before it marks the payment `Paid`.
-- Each session can have only one payment. Clicking Pay twice reopens the same checkout page. A second payment for the same session is refunded automatically.
-- A tutor can mark a paid session `Completed` only after it is paid.
-- Student cancels 24 hours or more before the start: full refund. Less than 24 hours: no refund.
-- Tutor rejects a session that was already paid (for example after a reschedule): full refund.
-- A payment that arrives after the session was cancelled or rejected is refunded.
-- Stripe keys live only in `backend/.env`, which git ignores. Live keys are refused.
-
-To try a payment, use Stripe's test card `4242 4242 4242 4242` with any future expiry date and any CVC. For the webhook in development, run `stripe listen --forward-to localhost:3000/api/payments/webhook` and put the `whsec_...` it prints in `STRIPE_WEBHOOK_SECRET`.
+- Listing prices are either free (0 EGP) or between 30 and 10,000 EGP. Students see the price before requesting a session. The booking retains the price it had when requested.
+- Checkout is available after acceptance and before the session starts. The server derives the amount from the booking and checks Stripe's payment status, amount and currency before recording a payment as paid.
+- Each booking has one payment record. A still-valid Checkout session can be reopened. The service attempts to refund a second successful payment for the same booking.
+- Completion of a priced session requires a paid payment record.
+- Student cancellation at least 24 hours before the scheduled start qualifies for a full refund. Later student cancellation does not. Tutor rejection of an already-paid session, and payment received after cancellation or rejection, trigger a full refund attempt.
+- Refund attempts can fail and are recorded as such. These are application rules. End-to-end Stripe checkout, webhooks and refunds require a separately configured sandbox and were not verified as part of the basic startup checks.
 
 ## 6. Run it locally
 
-> Leave this section as it is until Submission 2 (Thursday 10 December 2026,
-> 23:59). Then fill it in: we follow these steps to run your project.
+### Prerequisites
+
+- Git, Node.js and npm. Use Node.js **22.12 or later on a supported LTS release**. The locked Vite and Oxlint packages accept `^20.19.0 || >=22.12.0`, and the locked Mongoose package requires Node.js 20.19.0 or later.
+- Access to a MongoDB Atlas deployment that supports multi-document transactions, such as a replica set. Booking and notification writes use transactions, so a standalone MongoDB server is insufficient. Create a database user with read/write permission on a dedicated project database and add your current IP to the Atlas project's access list. Copy the Drivers connection string, substitute that database user's credentials and include the intended database name. Use a separate database and fictitious accounts for grading tests. See [Connect to an Atlas cluster](https://www.mongodb.com/docs/atlas/connect-to-database-deployment/) and [MongoDB transaction requirements](https://www.mongodb.com/docs/manual/core/transactions-production-consideration/).
+
+### Clone
+
+```sh
+git clone https://github.com/LogyneHegazi/StudyBridge.git
+cd StudyBridge
+```
 
 ### Back end
 
-```bash
+From the repository root:
+
+```sh
 cd backend
 npm install
-# create backend/.env from backend/.env.example (see the table below)
+cp .env.example .env
+```
+
+On Windows PowerShell, use `Copy-Item .env.example .env` instead of `cp .env.example .env`. If PowerShell blocks `npm.ps1`, use `npm.cmd install`, `npm.cmd start` and `npm.cmd run dev` in the corresponding directories.
+
+Open the new local `backend/.env` and set **only `MONGODB_URI` and `JWT_SECRET`** for basic startup and the six mandatory use cases with **free tutoring sessions**. Set `JWT_SECRET` to a long random value. For example, run `node -p "require('node:crypto').randomBytes(32).toString('hex')"` locally and put the generated value in the file. Keep `.env` private. Git ignores it. Calendar and payments are optional.
+
+| Variable | Required? | Default when omitted or blank | Purpose |
+| --- | --- | --- | --- |
+| `MONGODB_URI` | Yes | None | Connection string for your transaction-capable database. |
+| `JWT_SECRET` | Yes | None | Signs login JWTs and optional Google OAuth state. |
+| `PORT` | No | `3000` | Backend HTTP and Socket.IO port. Keep the default for the local frontend, which calls port 3000. |
+| `FRONTEND_URL` | No | Local redirect URL `http://localhost:5173` | Overrides the Calendar and Stripe return origin and adds an allowed Socket.IO origin. The socket server already allows local ports 5173 and 5174 on `localhost`. |
+| `GOOGLE_CLIENT_ID` | Only for Calendar | Unset | Google OAuth web client ID. |
+| `GOOGLE_CLIENT_SECRET` | Only for Calendar | Unset | OAuth web client secret. |
+| `GOOGLE_REDIRECT_URI` | Only for Calendar | Unset | Authorized OAuth callback URL. |
+| `STRIPE_SECRET_KEY` | Only for payments | Unset | Sandbox secret key from the Stripe dashboard. |
+| `STRIPE_WEBHOOK_SECRET` | Only for signed payment webhooks | Unset | Signing secret for the webhook endpoint or local CLI listener. |
+| `STRIPE_CURRENCY` | No | `egp` | Stripe payment currency. Keep EGP for the demonstration. |
+| `PAYMENTS_ALLOW_LIVE` | No | Disabled | Leave unset or set to `false` for the university demonstration. Never enable live payments for grading. |
+
+Start the backend from `backend/`:
+
+```sh
 npm start
 ```
 
-The API runs on http://localhost:3000.
+It listens at `http://localhost:3000`. Before sending grading requests, confirm port 3000 is free and that this checkout's backend started successfully. To verify startup, open `http://localhost:3000/api/health` in a browser or run `curl http://localhost:3000/api/health` (`curl.exe` in PowerShell). Expect HTTP 200 and:
 
-| Variable in `.env` | What it is |
-|---|---|
-| `MONGODB_URI` | The connection string of your MongoDB Atlas database |
-| `JWT_SECRET` | Any long random text, used to sign login tokens |
-| `STRIPE_SECRET_KEY` | Stripe test-mode secret key (`sk_test_...`) from dashboard.stripe.com/test/apikeys |
-| `STRIPE_WEBHOOK_SECRET` | Signing secret of the Stripe webhook (`whsec_...`) |
-| `STRIPE_CURRENCY` | Payment currency, default `egp` |
-| `FRONTEND_URL` | Where Stripe sends students back after paying, e.g. http://localhost:5173 |
-| [Any other variable] | [What it is] |
+```json
+{ "status": "ok" }
+```
 
 ### Front end
 
-```bash
+Open a separate terminal at the repository root:
+
+```sh
 cd frontend
 npm install
 npm run dev
 ```
 
-The app runs on [the address `npm run dev` prints, e.g. http://localhost:5173].
+Open `http://localhost:5173`. Keep the backend running in the first terminal. If Vite uses another port because 5173 is busy, use the printed address and align optional redirect settings with that address. The home heading displays **Study Bridge** and has the ID `project-name`. Sign-in is required for the booking dashboards and other protected pages.
+
+From `frontend/`, use `npm run build` for a production bundle and `npm run lint` for linting. To run the backend automated tests from the repository root, use `node --test backend/tests/*.test.js`. Run `npm audit` in each package directory to check dependencies.
+
+### Optional Google Calendar
+
+Enable the Google Calendar API in your Google Cloud project and create an OAuth web application client. Register `http://localhost:3000/api/calendar/google/callback` as an authorized redirect URI. Set all three `GOOGLE_*` variables with that client and the exact callback URL, then restart the backend and connect Google Calendar from My Sessions. If your OAuth consent screen is in testing mode, add your test account as an allowed test user.
+
+### Optional Stripe sandbox
+
+1. Select a sandbox in the Stripe dashboard and put its test-mode secret key in `STRIPE_SECRET_KEY`. Keep `STRIPE_CURRENCY=egp` or leave it blank. Leave `PAYMENTS_ALLOW_LIVE` unset or false.
+2. Install the Stripe CLI, authenticate it to the sandbox with `stripe login`, and start a listener in a separate terminal:
+
+   ```sh
+   stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded --forward-to localhost:3000/api/payments/webhook
+   ```
+
+3. Put the signing secret printed by that listener in `STRIPE_WEBHOOK_SECRET`, then restart the backend. Keep the listener running. For a hosted sandbox endpoint, configure the same event types for `/api/payments/webhook` and use that endpoint's signing secret instead.
+4. To try hosted Checkout in the sandbox, use Stripe's test card `4242 4242 4242 4242`, any future expiry date and any valid test CVC. See [Stripe webhook testing](https://docs.stripe.com/webhooks#local-listener) and [Stripe test cards](https://docs.stripe.com/testing).
