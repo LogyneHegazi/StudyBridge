@@ -8,6 +8,7 @@ import FormField from '../components/ui/FormField';
 import PageHeader from '../components/ui/PageHeader';
 import PageState from '../components/ui/PageState';
 import PriceTag from '../components/payments/PriceTag';
+import { useActivity } from '../components/activityContext';
 import './Booking.css';
 import './IncomingRequests.css';
 
@@ -92,6 +93,8 @@ function responseError(status, message) {
 }
 
 function RequestCard({ request, now, busy, operation, onUpdate }) {
+    const { unreadByRequest } = useActivity();
+    const unreadMessages = unreadByRequest[request._id] ?? 0;
     const { start, verified } = getSchedule(request);
     const canReject = request.status === 'Pending';
     const canComplete = request.status === 'Accepted';
@@ -142,6 +145,7 @@ function RequestCard({ request, now, busy, operation, onUpdate }) {
                 <Link to={`/chat/${request._id}`} className="ui-button ui-button--secondary"
                     state={{ participantName: request.student?.name, listingTitle: request.listing?.title, from: '/incoming-requests' }}>
                     Message Student
+                    {unreadMessages > 0 && <span className="chat-unread-dot" aria-label={`${unreadMessages} unread`}>{unreadMessages}</span>}
                 </Link>
             </div>
         </article>

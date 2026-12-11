@@ -8,6 +8,7 @@ export const navigationGroups = [
             { to: '/browse-listings', label: 'Browse Listings', icon: 'search' },
             { to: '/my-sessions', label: 'My Sessions', icon: 'calendar' },
             { to: '/my-reviews', label: 'My Reviews', icon: 'star' },
+            { to: '/messages', label: 'Messages', icon: 'chat' },
         ],
     },
     {

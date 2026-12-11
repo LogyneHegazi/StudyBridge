@@ -4,6 +4,7 @@ import { authHeader, handleExpiredLogin } from '../services/auth';
 import { requestMySessions, sendBookingMutation } from '../services/bookingMutation';
 import BookingDetails from '../components/booking/BookingDetails';
 import Icon from '../components/ui/Icon';
+import { useActivity } from '../components/activityContext';
 import BookingSummary from '../components/booking/BookingSummary';
 import Alert from '../components/ui/Alert';
 import FormField from '../components/ui/FormField';
@@ -45,6 +46,7 @@ function hoursUntil(value) {
 }
 
 function MySessions() {
+  const { unreadByRequest } = useActivity();
   const [searchParams, setSearchParams] = useSearchParams();
   const [sessions, setSessions] = useState([]);
   const [bookedSlotsByListing, setBookedSlotsByListing] = useState({});
@@ -565,6 +567,9 @@ function MySessions() {
                     <Link to={`/chat/${session._id}`} className="ui-button ui-button--secondary"
                       state={{ participantName: session.listing?.tutor?.name, listingTitle: session.listing?.title }}>
                       Message Tutor
+                      {unreadByRequest[session._id] > 0 && (
+                        <span className="chat-unread-dot" aria-label={`${unreadByRequest[session._id]} unread`}>{unreadByRequest[session._id]}</span>
+                      )}
                     </Link>
                     {session.status === 'Completed' && tutorId && (
                       <Link className="ui-button ui-button--outline" to={`/review/${session._id}/${tutorId}`}

@@ -70,4 +70,44 @@ async function notifyBookingEvent({ requestId, type, audience, reminderKey }, se
     }, { session, upsert: true, runValidators: true });
 }
 
-module.exports = { notifyBookingEvent };
+// Chat messages are not part of the booking transaction. At most one unread
+// "new message" notification is kept per recipient and conversation, so a
+// long chat does not flood the list.
+async function notifyNewMessage({ conversation, senderId, content }) {
+    const sender = String(senderId);
+    const recipient = String(conversation.student) === sender ? conversation.tutor : conversation.student;
+    if (String(recipient) === sender) return null;
+
+    const [user, booking] = await Promise.all([
+        User.findById(senderId).select('name').lean(),
+        SessionRequest.findById(conversation.sessionRequest).select('listing __v').populate('listing', 'title').lean()
+    ]);
+    if (!user || !booking) return null;
+
+    const topic = booking.listing?.title?.trim().slice(0, 120) || 'a tutoring session';
+    const preview = String(content).trim().replace(/\s+/g, ' ');
+    const snippet = preview.length > 80 ? `${preview.slice(0, 77)}...` : preview;
+
+    await Notification.deleteMany({
+        recipient, sessionRequest: booking._id, type: eventTypes.MESSAGE, readAt: null
+    });
+    return Notification.create({
+        recipient,
+        sessionRequest: booking._id,
+        type: eventTypes.MESSAGE,
+        title: `New message from ${user.name}`,
+        message: `About ${topic}: "${snippet}"`,
+        requestVersion: booking.__v ?? 0,
+        eventKey: `${booking._id}:${eventTypes.MESSAGE}:${recipient}:${new mongoose.Types.ObjectId()}`
+    });
+}
+
+// Opening the chat counts as reading its message notifications.
+function markMessageNotificationsRead(userId, sessionRequestId) {
+    return Notification.updateMany(
+        { recipient: userId, sessionRequest: sessionRequestId, type: eventTypes.MESSAGE, readAt: null },
+        { $set: { readAt: new Date() } }
+    );
+}
+
+module.exports = { notifyBookingEvent, notifyNewMessage, markMessageNotificationsRead };

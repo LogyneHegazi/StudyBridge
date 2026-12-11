@@ -115,7 +115,22 @@
     text-decoration: none;
     cursor: pointer;
 }
+.sidebar-count {
+    margin-inline-start: auto;
+    min-inline-size: 1.25rem;
+    padding: .125rem var(--space-1);
+    border-radius: var(--radius-pill);
+    background: var(--color-primary);
+    color: var(--color-surface);
+    font-size: .75rem;
+    font-weight: var(--weight-bold);
+    line-height: 1.25;
+    text-align: center;
+}
+.sidebar-link[aria-current="page"] .sidebar-count { background: var(--color-primary); color: var(--color-surface); }
 .sidebar-link:hover { background: var(--color-neutral-soft); }
+.sidebar-link--logout { color: var(--color-error); }
+.sidebar-link--logout:hover, .sidebar-link--logout:focus-visible { background: var(--color-error-soft); }
 .sidebar-link[aria-current="page"] {
     border-inline-start-color: var(--color-primary);
     background: var(--color-primary-soft);
@@ -193,6 +208,9 @@
     font-weight: var(--weight-semibold);
 }
 .mobile-menu-toggle { display: none; cursor: pointer; }
+.desktop-menu-toggle { cursor: pointer; }
+.app-shell[data-sidebar="collapsed"] { grid-template-columns: 0 minmax(0, 1fr); }
+.app-shell[data-sidebar="collapsed"] .app-sidebar { display: none; }
 
 @media (max-width: 56rem) {
     .app-shell { grid-template: "topbar" auto "sidebar" auto "content" 1fr / minmax(0, 1fr); }
@@ -201,6 +219,9 @@
     .shell-brand--sidebar { margin-block-end: var(--space-3); }
     .sidebar-nav { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
     .mobile-menu-toggle { display: inline-flex; }
+    .desktop-menu-toggle { display: none; }
+    .app-shell[data-sidebar="collapsed"] .app-sidebar[data-open="true"] { display: block; }
+    .app-shell[data-sidebar="collapsed"] { grid-template-columns: minmax(0, 1fr); }
     .app-topbar { gap: var(--space-2); }
     .app-route-title { font-size: var(--font-small); line-height: 1.25; }
     .topbar-name { max-inline-size: clamp(3.75rem, 18vw, 9rem); }
@@ -209,4 +230,19 @@
 
 @media (max-width: 30rem) {
     .public-header-inner, .public-nav { column-gap: var(--space-1); }
+}
+
+/* Unread count on chat buttons and inbox rows */
+.chat-unread-dot {
+    display: inline-block;
+    min-inline-size: 1.25rem;
+    margin-inline-start: var(--space-2);
+    padding: .125rem var(--space-1);
+    border-radius: var(--radius-pill);
+    background: var(--color-error);
+    color: var(--color-surface);
+    font-size: .75rem;
+    font-weight: var(--weight-bold);
+    line-height: 1.25;
+    text-align: center;
 }

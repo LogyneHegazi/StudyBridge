@@ -27,6 +27,7 @@ function BrowseListings() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('All');
   const [ratings, setRatings] = useState({});
+  const [sortBy, setSortBy] = useState('soonest');
 
 
   useEffect(() => {
@@ -151,14 +152,29 @@ function BrowseListings() {
   }
 
   const subjects = [...new Set(listings.map(listing => listing.subject).filter(Boolean))];
+  const query = searchTerm.trim().toLowerCase();
   const filteredListings = listings.filter(listing => (
-    listing.subject?.toLowerCase().includes(searchTerm.toLowerCase()) &&
+    (!query || [listing.subject, listing.title, listing.tutor?.name].some(text => text?.toLowerCase().includes(query))) &&
     (selectedSubject === 'All' || listing.subject === selectedSubject)
   ));
+
+  // Earliest upcoming slot of a listing, or Infinity when it has none
+  const nextSlot = listing => Math.min(
+    ...(listing.availableSlots ?? []).map(slot => new Date(slot.startsAt).getTime()).filter(time => time > Date.now()),
+    Infinity
+  );
+  const sorters = {
+    soonest: (a, b) => nextSlot(a) - nextSlot(b),
+    priceLow: (a, b) => (a.price ?? 0) - (b.price ?? 0),
+    priceHigh: (a, b) => (b.price ?? 0) - (a.price ?? 0),
+    rating: (a, b) => (ratings[b.tutor?._id]?.average ?? 0) - (ratings[a.tutor?._id]?.average ?? 0),
+  };
+  const sortedListings = [...filteredListings].sort(sorters[sortBy]);
 
   function resetFilters() {
     setSearchTerm('');
     setSelectedSubject('All');
+    setSortBy('soonest');
   }
 
   return (
@@ -170,8 +186,8 @@ function BrowseListings() {
         <>
           <div className="ui-panel listing-filters" role="search" aria-label="Find tutoring listings">
             <div className="listing-search">
-              <FormField label="Search by subject">
-                <input type="search" placeholder="e.g. Mathematics" value={searchTerm}
+              <FormField label="Search by subject, title or tutor">
+                <input type="search" placeholder="e.g. Mathematics or a tutor name" value={searchTerm}
                   onChange={event => setSearchTerm(event.target.value)} />
               </FormField>
               <Icon name="search" />
@@ -182,8 +198,16 @@ function BrowseListings() {
                 {subjects.map(subject => <option key={subject}>{subject}</option>)}
               </select>
             </FormField>
+            <FormField label="Sort by">
+              <select value={sortBy} onChange={event => setSortBy(event.target.value)}>
+                <option value="soonest">Soonest available</option>
+                <option value="priceLow">Price: low to high</option>
+                <option value="priceHigh">Price: high to low</option>
+                <option value="rating">Highest rated</option>
+              </select>
+            </FormField>
             <button type="button" className="ui-button ui-button--outline" onClick={resetFilters}
-              disabled={!searchTerm && selectedSubject === 'All'}>
+              disabled={!searchTerm && selectedSubject === 'All' && sortBy === 'soonest'}>
               Reset filters
             </button>
           </div>
@@ -197,7 +221,7 @@ function BrowseListings() {
           )}
 
           <div className="market-grid">
-            {filteredListings.map(listing => {
+            {sortedListings.map(listing => {
               const id = listing._id;
               const tutorName = listing.tutor?.name || 'Unknown tutor';
               const slots = listing.availableSlots?.filter(slot => new Date(slot.startsAt) > new Date()) ?? [];

@@ -13,6 +13,9 @@ export default function AppLayout({ user, onLogout, children }) {
     const [menuLocation, setMenuLocation] = useState(null);
     const menuOpen = menuLocation === location;
     const menuToggle = useRef(null);
+    const [collapsed, setCollapsed] = useState(() => {
+        try { return localStorage.getItem('sidebarCollapsed') === 'true'; } catch { return false; }
+    });
     const main = useRef(null);
 
     if (menuLocation && !menuOpen) setMenuLocation(null);
@@ -40,6 +43,14 @@ export default function AppLayout({ user, onLogout, children }) {
         };
     }, [menuOpen]);
 
+    function toggleSidebar() {
+        setCollapsed(previous => {
+            const next = !previous;
+            try { localStorage.setItem('sidebarCollapsed', String(next)); } catch { /* storage unavailable */ }
+            return next;
+        });
+    }
+
     function handleNavigation(event) {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         setMenuLocation(null);
@@ -57,7 +68,7 @@ export default function AppLayout({ user, onLogout, children }) {
         .map(word => Array.from(word)[0]).join('').toLocaleUpperCase();
 
     return (
-        <div className={user ? 'app-shell' : 'public-shell'}>
+        <div className={user ? 'app-shell' : 'public-shell'} data-sidebar={user && collapsed ? 'collapsed' : 'expanded'}>
             <a href="#main-content" className="skip-link" onClick={() => setMenuLocation(null)}>Skip to content</a>
             {user ? (
                 <>
@@ -67,6 +78,12 @@ export default function AppLayout({ user, onLogout, children }) {
                             aria-expanded={menuOpen} aria-controls="app-navigation"
                             onClick={() => setMenuLocation(menuOpen ? null : location)}>
                             <Icon name={menuOpen ? 'close' : 'menu'} />
+                        </button>
+                        <button type="button" className="shell-icon-button desktop-menu-toggle"
+                            aria-label={collapsed ? 'Open sidebar' : 'Close sidebar'}
+                            aria-expanded={!collapsed} aria-controls="app-navigation"
+                            onClick={toggleSidebar}>
+                            <Icon name="menu" />
                         </button>
                         <p className="app-route-title">{getPageTitle(location.pathname)}</p>
                         <div className="topbar-actions">

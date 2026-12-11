@@ -1,0 +1,17 @@
+.messages-page { display: grid; gap: var(--space-4); }
+.messages-filter { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--font-small); cursor: pointer; }
+.messages-list { display: grid; gap: var(--space-3); padding: 0; margin: 0; list-style: none; }
+.messages-item {
+    display: flex; align-items: center; gap: var(--space-3);
+    padding: var(--space-3) var(--space-4); color: var(--color-text); text-decoration: none;
+    border-inline-start: 4px solid transparent;
+}
+.messages-item:hover { background: var(--color-neutral-soft); }
+.messages-item[data-unread="true"] { border-inline-start-color: var(--color-primary); background: var(--color-primary-soft); }
+.messages-body { flex: 1; min-inline-size: 0; display: grid; gap: var(--space-1); }
+.messages-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
+.messages-top time { margin-inline-start: auto; font-size: var(--font-small); color: var(--color-text-muted, var(--color-text)); }
+.messages-role { font-size: var(--font-small); opacity: .75; }
+.messages-topic, .messages-preview { margin: 0; font-size: var(--font-small); }
+.messages-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.messages-item[data-unread="true"] .messages-preview { font-weight: var(--weight-bold); }

@@ -1,8 +1,18 @@
 import { Link, NavLink } from 'react-router-dom';
 import Icon from '../ui/Icon';
+import { useActivity } from '../activityContext';
+import { useNotifications } from '../notificationContext';
 import { navigationGroups } from './navigation';
 
 export default function AppSidebar({ open, onNavigate, onLogout }) {
+    const { unreadCount } = useNotifications();
+    const { pendingRequests, unreadChats } = useActivity();
+    const badges = {
+        '/notifications': { count: unreadCount > 0 ? unreadCount : 0, noun: 'unread' },
+        '/messages': { count: unreadChats, noun: 'unread' },
+        '/incoming-requests': { count: pendingRequests, noun: 'waiting' },
+    };
+
     return (
         <aside className="app-sidebar" id="app-navigation" data-open={open}>
             <Link to="/" className="shell-brand shell-brand--sidebar" onClick={onNavigate}>
@@ -15,17 +25,24 @@ export default function AppSidebar({ open, onNavigate, onLogout }) {
                     <div key={label} className="sidebar-group">
                         <p className="sidebar-group-label">{label}</p>
                         <ul aria-label={label}>
-                            {links.map(({ to, label, icon }) => (
+                            {links.map(({ to, label, icon }) => {
+                                const { count = 0, noun = '' } = badges[to] ?? {};
+                                return (
                                 <li key={to}>
-                                    <NavLink to={to} end className="sidebar-link" onClick={onNavigate}>
+                                    <NavLink to={to} end className="sidebar-link" onClick={onNavigate}
+                                        aria-label={count ? `${label}, ${count} ${noun}` : undefined}>
                                         <Icon name={icon} />
                                         {label}
+                                        {count > 0 && (
+                                            <span className="sidebar-count" aria-hidden="true">{count > 99 ? '99+' : count}</span>
+                                        )}
                                     </NavLink>
                                 </li>
-                            ))}
+                                );
+                            })}
                             {label === 'Account' && (
                                 <li>
-                                    <button type="button" className="sidebar-link" onClick={onLogout}>
+                                    <button type="button" className="sidebar-link sidebar-link--logout" onClick={onLogout}>
                                         <Icon name="logout" />
                                         Logout
                                     </button>

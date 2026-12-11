@@ -18,6 +18,9 @@ const conversationSchema = new mongoose.Schema({
         ref: 'User',
         required: true
     },
+    // When each person last opened the chat; newer messages from the other person count as unread.
+    studentReadAt: { type: Date, default: null },
+    tutorReadAt: { type: Date, default: null },
     lastMessageAt: {
         type: Date,
         default: Date.now

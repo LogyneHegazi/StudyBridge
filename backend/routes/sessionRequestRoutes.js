@@ -13,6 +13,7 @@ const {
 
 const {
     getIncomingRequests,
+    getPendingCount,
     updateRequestStatus
 } = require('../controllers/tutorRequestController');
 
@@ -23,6 +24,7 @@ router.get('/my-sessions', protect, getMySessions);
 
 // UC4: Tutor incoming requests management
 router.get('/incoming', protect, getIncomingRequests);
+router.get('/incoming-count', protect, getPendingCount);
 router.patch('/:id/status', protect, updateRequestStatus);
 
 // UC5: Student reschedule or cancel tutoring sessions

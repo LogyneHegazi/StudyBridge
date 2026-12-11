@@ -22,6 +22,8 @@ const { stripeWebhook } = require('./controllers/paymentController');
 const { startReminderScheduler } = require('./services/reminderService');
 
 const { Notification } = require('./models/Notification');
+const notificationService = require('./services/notificationService');
+const chatReadState = require('./services/chatReadState');
 const Conversation = require('./models/Conversation');
 const Message = require('./models/Message');
 
@@ -140,6 +142,27 @@ io.on('connection', (socket) => {
         }
     });
 
+    // The person with the chat open has seen the latest messages
+    socket.on('conversation:read', async (conversationId, callback) => {
+        try {
+            if (typeof conversationId !== 'string' || !/^[0-9a-fA-F]{24}$/.test(conversationId) ||
+                !socket.rooms.has(`conversation:${conversationId}`)) {
+                return callback?.({ success: false });
+            }
+            const conversation = await Conversation.findById(conversationId);
+            const userId = socket.userId.toString();
+            if (!conversation || (conversation.student.toString() !== userId && conversation.tutor.toString() !== userId)) {
+                return callback?.({ success: false });
+            }
+            await chatReadState.markConversationRead(conversation, userId);
+            await notificationService.markMessageNotificationsRead(userId, conversation.sessionRequest);
+            callback?.({ success: true });
+        } catch (error) {
+            console.error('Mark read error:', error);
+            callback?.({ success: false });
+        }
+    });
+
     // Send and save a message
     socket.on('message:send', async (data, callback) => {
         try {
@@ -205,6 +228,8 @@ io.on('connection', (socket) => {
             await Conversation.findByIdAndUpdate(conversationId, {
                 lastMessageAt: new Date()
             });
+            // Whoever just wrote has obviously seen the chat.
+            await chatReadState.markConversationRead(conversation, userId);
 
             const savedMessage = await Message.findById(message._id)
                 .populate('sender', 'name');
@@ -213,6 +238,17 @@ io.on('connection', (socket) => {
                 'message:new',
                 savedMessage
             );
+
+            // Tell the other person; a notification failure must not fail the send.
+            try {
+                await notificationService.notifyNewMessage({
+                    conversation,
+                    senderId: socket.userId,
+                    content: savedMessage.content
+                });
+            } catch (notifyError) {
+                console.error('Message notification error:', notifyError);
+            }
 
             callback?.({
                 success: true,

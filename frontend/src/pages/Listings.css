@@ -4,7 +4,7 @@
 .listing-page > .ui-page-header p { color: #656C79; }
 .listing-filters {
     display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) auto;
     gap: var(--space-4);
     align-items: end;
 }

@@ -6,6 +6,7 @@ import Alert from '../components/ui/Alert';
 import Icon from '../components/ui/Icon';
 import PageHeader from '../components/ui/PageHeader';
 import PageState from '../components/ui/PageState';
+import { useActivity } from '../components/activityContext';
 import { getSavedUser } from '../services/auth';
 import './Chat.css';
 
@@ -31,6 +32,7 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
     const transcriptRef = useRef(null);
     const followMessages = useRef(true);
     const userId = currentUser?._id ?? currentUser?.id;
+    const { refreshActivity } = useActivity();
 
     useEffect(() => {
         const controller = new AbortController();
@@ -65,6 +67,7 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
                             return;
                         }
                         setConnection('Connected');
+                        refreshActivity();
                         setError(previous => previous === 'Could not connect to chat. Please check your login.' ? '' : previous);
                     });
                 });
@@ -87,6 +90,10 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
 
                 socket.on('message:new', newMessage => {
                     if (controller.signal.aborted) return;
+                    // The chat is open, so a message from the other person is seen straight away.
+                    if (String(senderId(newMessage)) !== String(userId)) {
+                        socket.emit('conversation:read', current._id, () => refreshActivity());
+                    }
                     setMessages(previous => previous.some(message => message._id === newMessage._id)
                         ? previous : [...previous, newMessage]);
                 });
@@ -104,7 +111,7 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
             socketRef.current = null;
             socket?.disconnect();
         };
-    }, [sessionRequestId, token]);
+    }, [sessionRequestId, token, userId, refreshActivity]);
 
     useEffect(() => {
         const transcript = transcriptRef.current;
@@ -151,9 +158,10 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
 
     const tutorId = typeof conversation?.tutor === 'object' ? conversation.tutor?._id : conversation?.tutor;
     const fromTutor = context?.from === '/incoming-requests' || (tutorId != null && String(tutorId) === String(userId));
-    const backTo = fromTutor ? '/incoming-requests' : '/my-sessions';
+    const fromInbox = context?.from === '/messages';
+    const backTo = fromInbox ? '/messages' : fromTutor ? '/incoming-requests' : '/my-sessions';
     const returnLink = <Link className="ui-button ui-button--outline chat-back" to={backTo}>
-        <Icon name="arrowLeft" /> {fromTutor ? 'Incoming Requests' : 'My Sessions'}
+        <Icon name="arrowLeft" /> {fromInbox ? 'Messages' : fromTutor ? 'Incoming Requests' : 'My Sessions'}
     </Link>;
     const otherName = context?.participantName || messages.find(message =>
         senderId(message) != null && String(senderId(message)) !== String(userId) && message.sender?.name)?.sender.name;

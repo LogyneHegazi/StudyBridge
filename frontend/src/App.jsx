@@ -4,6 +4,8 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 
 import AppLayout from './components/layout/AppLayout';
 import NotificationProvider from './components/NotificationProvider';
+import ActivityProvider from './components/ActivityProvider';
+import Messages from './pages/Messages';
 import ProtectedRoute from './components/ProtectedRoute';
 
 import Home from './pages/Home';
@@ -183,6 +185,16 @@ function App() {
                         }
                     />
 
+                    {/* Inbox of all conversations */}
+                    <Route
+                        path="/messages"
+                        element={
+                            <ProtectedRoute user={user}>
+                                <Messages />
+                            </ProtectedRoute>
+                        }
+                    />
+
                     {/* Real-time messaging */}
                     <Route
                         path="/chat/:sessionRequestId"
@@ -199,7 +211,9 @@ function App() {
 
     return (
         <NotificationProvider key={token} token={token}>
-            {app}
+            <ActivityProvider key={token} token={token}>
+                {app}
+            </ActivityProvider>
         </NotificationProvider>
     );
 }

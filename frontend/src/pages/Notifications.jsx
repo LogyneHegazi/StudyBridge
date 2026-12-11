@@ -15,7 +15,8 @@ const events = {
     SESSION_COMPLETED: { label: 'Completed', icon: 'star', tone: 'positive', link: '/my-sessions' },
     SESSION_RESCHEDULED: { label: 'Rescheduled', icon: 'calendar', tone: 'request', link: '/incoming-requests' },
     SESSION_CANCELLED: { label: 'Cancelled', icon: 'close', tone: 'closed', link: '/incoming-requests' },
-    SESSION_REMINDER: { label: 'Reminder', icon: 'clock', tone: 'reminder' }
+    SESSION_REMINDER: { label: 'Reminder', icon: 'clock', tone: 'reminder' },
+    NEW_MESSAGE: { label: 'Message', icon: 'inbox', tone: 'request', link: 'chat' }
 };
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -39,6 +40,8 @@ function NotificationCard({ notification, busy, operation, onRead }) {
         ? events[notification.type] : { label: 'Update', tone: 'request', icon: 'bell' };
     const unread = notification.readAt === null;
     const created = Date.parse(notification.createdAt);
+    const link = event.link === 'chat' ? `/chat/${notification.sessionRequest}` : event.link;
+    const linkLabel = event.link === 'chat' ? 'Open Chat' : link === '/my-sessions' ? 'My Sessions' : 'Incoming Requests';
 
     return (
         <article className={`ui-card notification-card${unread ? ' notification-card-unread' : ''}`}>
@@ -51,10 +54,10 @@ function NotificationCard({ notification, busy, operation, onRead }) {
                 </div>
                 <h2>{notification.title}</h2>
                 <p>{notification.message}</p>
-                {(event.link || unread) && (
+                {(link || unread) && (
                     <div className="ui-actions notification-card-actions">
-                        {event.link && <Link className="ui-button ui-button--secondary" to={event.link}>
-                            {event.link === '/my-sessions' ? 'My Sessions' : 'Incoming Requests'}
+                        {link && <Link className="ui-button ui-button--secondary" to={link}>
+                            {linkLabel}
                         </Link>}
                         {unread && <button className="ui-button ui-button--outline" type="button" disabled={busy}
                             onClick={() => onRead(notification)}>

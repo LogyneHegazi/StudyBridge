@@ -7,7 +7,8 @@ const eventTypes = Object.freeze({
     COMPLETED: 'SESSION_COMPLETED',
     RESCHEDULED: 'SESSION_RESCHEDULED',
     CANCELLED: 'SESSION_CANCELLED',
-    REMINDER: 'SESSION_REMINDER'
+    REMINDER: 'SESSION_REMINDER',
+    MESSAGE: 'NEW_MESSAGE'
 });
 
 const schema = new mongoose.Schema({

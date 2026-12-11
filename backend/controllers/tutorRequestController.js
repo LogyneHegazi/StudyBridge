@@ -44,6 +44,20 @@ async function getIncomingRequests(req, res) {
     }
 }
 
+// How many requests are waiting for this tutor's answer (sidebar badge)
+async function getPendingCount(req, res) {
+    try {
+        const listings = await TutoringListing.find({ tutor: req.user.id }).select('_id').lean();
+        const pending = await SessionRequest.countDocuments({
+            listing: { $in: listings.map(listing => listing._id) },
+            status: 'Pending'
+        });
+        res.status(200).json({ pending });
+    } catch (error) {
+        res.status(500).json({ message: 'Failed to count pending requests.' });
+    }
+}
+
 async function updateRequestStatus(req, res) {
     try {
         const { status, expectedSlotId, expectedStatus, expectedVersion } = req.body ?? {};
@@ -176,4 +190,4 @@ function assertFutureStart(interval) {
     }
 }
 
-module.exports = { getIncomingRequests, updateRequestStatus };
+module.exports = { getIncomingRequests, getPendingCount, updateRequestStatus };
