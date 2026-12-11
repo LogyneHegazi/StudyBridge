@@ -1,4 +1,6 @@
+const mongoose = require('mongoose');
 const TutoringListing = require('../models/TutoringListing');
+const SessionRequest = require('../models/SessionRequest');
 const { parsePrice } = require('../services/paymentService');
 // Validate tutoring listing information
 const validateListing = (data) => {
@@ -147,6 +149,53 @@ const updateListing = async (req, res) => {
 
         const { title, subject, description, mode, availableSlots } = req.body;
 
+        const existing = await TutoringListing.findOne({
+            _id: req.params.id,
+            tutor: req.user.id
+        });
+
+        if (!existing) {
+            return res.status(404).json({
+                message: 'Listing not found'
+            });
+        }
+
+        // Keep the ID of every slot the tutor kept, so bookings made on it stay valid.
+        const known = new Map(existing.availableSlots.map(slot => [String(slot._id), slot]));
+        const nextSlots = availableSlots.map(slot => {
+            const kept = typeof slot._id === 'string' ? known.get(slot._id) : undefined;
+            const startsAt = new Date(slot.startsAt);
+            const endsAt = new Date(slot.endsAt);
+            // The edit form only has minute precision, so an untouched slot keeps its exact stored times.
+            const sameMinute = (a, b) => Math.floor(a.getTime() / 60000) === Math.floor(b.getTime() / 60000);
+            const untouched = kept && sameMinute(kept.startsAt, startsAt) && sameMinute(kept.endsAt, endsAt);
+            return {
+                ...(kept && { _id: kept._id }),
+                startsAt: untouched ? kept.startsAt : startsAt,
+                endsAt: untouched ? kept.endsAt : endsAt
+            };
+        });
+
+        // A slot with a Pending or Accepted booking can't be removed or moved.
+        const active = await SessionRequest.find({
+            listing: existing._id,
+            status: { $in: ['Pending', 'Accepted'] }
+        }).select('slotId').lean();
+
+        for (const { slotId } of active) {
+            const before = known.get(String(slotId));
+            const after = nextSlots.find(slot => String(slot._id) === String(slotId));
+            const unchanged = before && after &&
+                before.startsAt.getTime() === after.startsAt.getTime() &&
+                before.endsAt.getTime() === after.endsAt.getTime();
+
+            if (!unchanged) {
+                return res.status(409).json({
+                    message: 'A time slot with a pending or accepted booking cannot be removed or changed. Cancel or finish those sessions first.'
+                });
+            }
+        }
+
         const listing = await TutoringListing.findOneAndUpdate(
             {
                 _id: req.params.id,
@@ -159,10 +208,7 @@ const updateListing = async (req, res) => {
                 mode,
                 // Only change the price when the form sends one
                 ...(req.body.price !== undefined && { price: parsePrice(req.body.price).price }),
-                availableSlots: availableSlots.map(slot => ({
-                    startsAt: new Date(slot.startsAt),
-                    endsAt: new Date(slot.endsAt)
-                }))
+                availableSlots: nextSlots
             },
             {
                 new: true,
@@ -288,6 +334,21 @@ const deleteListing = async (req, res) => {
         if (!req.user?.id) {
             return res.status(401).json({
                 message: 'You must be logged in to delete a listing.'
+            });
+        }
+
+        if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+            return res.status(404).json({
+                message: 'Listing not found'
+            });
+        }
+
+        // Only unused listings can be deleted; deactivate it instead.
+        const owned = await TutoringListing.exists({ _id: req.params.id, tutor: req.user.id });
+
+        if (owned && await SessionRequest.exists({ listing: req.params.id })) {
+            return res.status(409).json({
+                message: 'This listing has booking history and cannot be deleted. Deactivate it instead.'
             });
         }
 

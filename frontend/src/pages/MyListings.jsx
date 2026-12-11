@@ -111,8 +111,8 @@ export default function MyListings() {
                 description,
                 mode,
                 price: price ?? 0,
-                // The edit endpoint already receives date-only slot objects.
-                availableSlots: availableSlots.map(({ startsAt, endsAt }) => ({ startsAt, endsAt })),
+                // Send each slot's _id so existing bookings keep pointing at it.
+                availableSlots: availableSlots.map(({ _id, startsAt, endsAt }) => ({ ...(_id && { _id }), startsAt, endsAt })),
             });
             replaceListing(_id, data.listing);
             setEditForm(previous => previous?._id === _id ? null : previous);
