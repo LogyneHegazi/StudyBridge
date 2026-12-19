@@ -1,3 +1,4 @@
+// Simulate the tutor dashboard sending the slot, status and revision from its last read.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const mongoose = require('mongoose');
@@ -17,6 +18,7 @@ const slotId = '000000000000000000000004';
 const otherSlot = '000000000000000000000005';
 const student = '000000000000000000000006';
 
+// Build a sample tutoring request with the fields needed for a tutor decision.
 function booking(status = 'Pending', start = 60_000, end = 120_000) {
     const slot = { _id: slotId, startsAt: new Date(now + start), endsAt: new Date(now + end) };
     return {
@@ -25,6 +27,7 @@ function booking(status = 'Pending', start = 60_000, end = 120_000) {
     };
 }
 
+// Collect the controller's response so assertions can inspect it without a web server.
 function response() {
     return {
         status(code) { this.code = code; return this; },
@@ -32,6 +35,7 @@ function response() {
     };
 }
 
+// Imitate the Mongoose query methods the controller calls before reading its result.
 function query(result) {
     return {
         session() { return this; },
@@ -41,6 +45,7 @@ function query(result) {
     };
 }
 
+// Exercise the status endpoint with a simulated tutor and booking revision.
 async function update(t, request, status, options = {}) {
     t.mock.method(Date, 'now', () => now);
     const session = {};
@@ -70,6 +75,7 @@ async function update(t, request, status, options = {}) {
     return { ...res, writes: write.mock.calls, notifications: notify.mock.calls, session };
 }
 
+// Inspect the database filter to see how the previous slot, status and version protect the write.
 test('accepts a future request using an atomic status, slot and version match', async t => {
     const request = booking();
     const { code, body, writes, notifications, session } = await update(t, request, 'Accepted');
@@ -87,6 +93,7 @@ test('accepts a future request using an atomic status, slot and version match', 
     assert.deepEqual(notifications.map(call => call.arguments), [[{ requestId, type: eventTypes.ACCEPTED }, session]]);
 });
 
+// A tutor can clear a pending request even if its time has passed or disappeared.
 test('rejects an expired pending request even if its slot is missing', async t => {
     const request = booking('Pending', -60_000, 0);
     request.listing.availableSlots = [];
@@ -141,6 +148,7 @@ const invalidActions = [
 ];
 
 for (const [label, makeRequest, status, options, expectedCode, message] of invalidActions) {
+    // Run each invalid decision against the same controller and check its expected refusal.
     test(`blocks ${label}`, async t => {
         const { code, body, writes, notifications } = await update(t, makeRequest(), status, options);
         assert.equal(code, expectedCode);
@@ -151,6 +159,7 @@ for (const [label, makeRequest, status, options, expectedCode, message] of inval
 }
 
 for (const end of [-1, 0]) {
+    // Place the clock exactly at or beyond the end to test the completion boundary.
     test(`completes at or past the scheduled end (offset ${end})`, async t => {
         const { code, body, notifications, session } = await update(t, booking('Accepted', -60_000, end), 'Completed');
         assert.equal(code, 200);
@@ -159,12 +168,14 @@ for (const end of [-1, 0]) {
     });
 }
 
+// Simulate a write that no longer matches the original booking revision.
 test('returns 409 if the request changes between the read and write', async t => {
     const { code, writes } = await update(t, booking(), 'Accepted', { race: true });
     assert.equal(code, 409);
     assert.equal(writes.length, 1);
 });
 
+// Exercise the first versioned update of an older record with no version field.
 test('supports a legacy request with no stored version', async t => {
     const request = booking();
     delete request.__v;
@@ -174,6 +185,7 @@ test('supports a legacy request with no stored version', async t => {
     assert.equal(body.request.version, 1);
 });
 
+// Arrange adjacent times to distinguish a shared boundary from an actual overlap.
 test('allows consecutive bookings and an earlier booking with a verified end', async t => {
     const historical = booking('Completed', -120_000, -60_000);
     historical.scheduledEndAt = new Date(now - 60_000);
@@ -184,6 +196,7 @@ test('allows consecutive bookings and an earlier booking with a verified end', a
     assert.equal(code, 200);
 });
 
+// Remove the original slot after acceptance so completion must use the saved end.
 test('completes using the saved end when the live slot has been removed', async t => {
     const request = booking('Accepted', -60_000, -1);
     request.scheduledEndAt = request.listing.availableSlots[0].endsAt;
@@ -192,6 +205,7 @@ test('completes using the saved end when the live slot has been removed', async 
     assert.equal(code, 200);
 });
 
+// Change the end in the listing to check that the original agreement still governs approval.
 test('blocks acceptance if the live slot end disagrees with a saved end', async t => {
     const request = booking();
     request.scheduledEndAt = new Date(now + 130_000);
@@ -200,6 +214,7 @@ test('blocks acceptance if the live slot end disagrees with a saved end', async 
     assert.match(body.message, /original time slot/);
 });
 
+// Mix complete and incomplete schedules while checking the tutor ownership query.
 test('incoming requests are scoped by tutor and tolerate missing slots', async t => {
     const healthy = booking();
     delete healthy.__v;
@@ -224,6 +239,7 @@ test('incoming requests are scoped by tutor and tolerate missing slots', async t
 });
 
 for (const [handler, status] of [[rescheduleSessionRequest, 'Pending'], [cancelSessionRequest, 'Cancelled']]) {
+    // Check that a student change also makes an older tutor decision stale.
     test(`UC5 ${handler.name} increments the request version atomically`, async t => {
         t.mock.timers.enable({ apis: ['Date'], now });
         const request = booking('Accepted');

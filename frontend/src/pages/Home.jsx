@@ -29,6 +29,7 @@ const shortcutDescriptions = {
     '/notifications': 'Catch up on booking updates and reminders.',
 };
 
+// Draw the home page artwork without fetching any account or booking data.
 function StudyIllustration() {
     return (
         <div className="home-illustration" aria-hidden="true">
@@ -61,6 +62,7 @@ function StudyIllustration() {
     );
 }
 
+// Explain the service to visitors and provide entry points for signing in or creating an account.
 function PublicHome() {
     return (
         <div className="home-landing">
@@ -81,6 +83,7 @@ function PublicHome() {
             <section className="home-section" aria-labelledby="benefits-title">
                 <h2 id="benefits-title">Built for learning and teaching</h2>
                 <div className="home-feature-grid">
+                    {/* Build each feature card from its icon, heading and explanation. */}
                     {benefits.map(([icon, title, description]) => (
                         <article className="ui-card home-feature" key={title}>
                             <span className="home-icon-tile"><Icon name={icon} /></span>
@@ -94,6 +97,7 @@ function PublicHome() {
             <section className="home-section home-journey" aria-labelledby="journey-title">
                 <h2 id="journey-title">How it works</h2>
                 <ol className="home-steps">
+                    {/* Use the order of the steps to explain the student journey. */}
                     {steps.map(([title, description]) => (
                         <li key={title}>
                             <h3>{title}</h3>
@@ -133,6 +137,7 @@ function PublicHome() {
     );
 }
 
+// Use the signed-in user's name and shared navigation links to build the dashboard.
 function Overview({ user }) {
     return (
         <div className="home-overview">
@@ -144,10 +149,12 @@ function Overview({ user }) {
                 </div>
                 <span className="overview-welcome-icon"><Icon name="brand" /></span>
             </section>
+            {/* Share the sidebar destinations so dashboard links lead to the same pages. */}
             {navigationGroups.map(({ label, links }) => (
                 <section className="overview-group" key={label} aria-label={label}>
                     <h2>{label}</h2>
                     <ul className="overview-links">
+                        {/* Skip the home link because the user is already on the overview. */}
                         {links.filter(({ to }) => to !== '/').map(({ to, label, icon }) => (
                             <li key={to}>
                                 <Link to={to} className="ui-card overview-shortcut">
@@ -167,6 +174,7 @@ function Overview({ user }) {
     );
 }
 
+// Choose the welcome screen or dashboard from the user prop provided by App.
 export default function Home({ user }) {
     return user ? <Overview user={user} /> : <PublicHome />;
 }

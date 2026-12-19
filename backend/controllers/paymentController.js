@@ -3,6 +3,7 @@ const paymentService = require('../services/paymentService');
 
 const { PaymentError } = paymentService;
 
+// Convert expected payment errors into HTTP responses without exposing Stripe internals.
 function sendError(res, error, fallback) {
     if (error instanceof PaymentError) {
         return res.status(error.status).json({ message: error.message });
@@ -14,6 +15,7 @@ function sendError(res, error, fallback) {
 
 // GET /api/payments/config  (needs a token)
 // What the frontend needs to show payment information
+// Tell the page which payment options are available without exposing the secret key.
 const getPaymentConfig = (req, res) => {
     res.status(200).json({
         enabled: paymentService.isConfigured(),
@@ -26,8 +28,10 @@ const getPaymentConfig = (req, res) => {
 
 // GET /api/payments/mine  (needs a token)
 // Payments for sessions where the logged-in user is the student or the tutor
+// Retrieve payment information for the signed-in account so the page can match it to bookings.
 const getMyPayments = async (req, res) => {
     try {
+        // Match payments to the signed-in participant and keep private provider details out of the response.
         const payments = await Payment.find({
             $or: [{ student: req.user.id }, { tutor: req.user.id }]
         }).sort({ createdAt: -1 });
@@ -41,6 +45,7 @@ const getMyPayments = async (req, res) => {
 
 // POST /api/payments/checkout  (needs a token)
 // Body: { sessionRequestId }. Returns the Stripe Checkout page to open.
+// Ask the payment service for a Stripe checkout URL for this student's booking.
 const createCheckout = async (req, res) => {
     try {
         const result = await paymentService.startCheckout({
@@ -55,6 +60,7 @@ const createCheckout = async (req, res) => {
 
 // POST /api/payments/confirm  (needs a token)
 // Body: { checkoutSessionId }. Called when Stripe sends the student back.
+// Ask Stripe for the payment result instead of trusting the browser's return URL.
 const confirmPayment = async (req, res) => {
     try {
         const result = await paymentService.confirmCheckout({
@@ -69,6 +75,7 @@ const confirmPayment = async (req, res) => {
 
 // POST /api/payments/webhook  (called by Stripe, not by the browser)
 // Needs the raw request body, so server.js registers it before express.json()
+// Receive a signed update directly from Stripe, even if the student closes the browser.
 const stripeWebhook = async (req, res) => {
     let event;
     try {
@@ -78,6 +85,7 @@ const stripeWebhook = async (req, res) => {
     }
 
     try {
+        // Only checkout completion events trigger a fresh payment check with Stripe.
         if (['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)) {
             await paymentService.confirmCheckout({ checkoutSessionId: event.data.object.id });
         }

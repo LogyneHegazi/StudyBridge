@@ -1,3 +1,4 @@
+/* Group the tutor’s status filters and actions so decisions stay beside the relevant request. */
 .request-toolbar {
     display: flex;
     flex-wrap: wrap;

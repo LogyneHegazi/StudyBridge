@@ -1,3 +1,4 @@
+/* Style the visitor welcome area and the signed-in dashboard links. */
 .home-landing, .home-overview { margin-inline: auto; }
 .home-landing {
     --home-muted-on-background: #656C79;
@@ -170,15 +171,18 @@
 .overview-shortcut-copy span { color: var(--color-muted); font-size: var(--font-small); }
 .overview-arrow { color: var(--color-primary); }
 
+/* Apply these overrides only when the viewport is 60rem wide or narrower. */
 @media (max-width: 60rem) {
     .overview-links, .home-feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* Apply these overrides only when the viewport is 44rem wide or narrower. */
 @media (max-width: 44rem) {
     .home-hero, .home-steps { grid-template-columns: minmax(0, 1fr); }
     .home-hero { padding-block-start: var(--space-6); }
     .home-illustration { max-inline-size: 30rem; }
     .overview-welcome-icon { display: none; }
 }
+/* Apply these overrides only when the viewport is 34rem wide or narrower. */
 @media (max-width: 34rem) {
     .home-feature-grid, .overview-links { grid-template-columns: minmax(0, 1fr); }
 }

@@ -1,3 +1,4 @@
+// Stage the booking and alert together so a simulated failure can test rollback.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const mongoose = require('mongoose');
@@ -10,6 +11,7 @@ const {
     createSessionRequest, rescheduleSessionRequest, cancelSessionRequest
 } = require('../controllers/sessionRequestController');
 
+// Supply a sample ID for the record or lookup used by this test.
 const id = () => new mongoose.Types.ObjectId();
 const tutor = id();
 const student = id();
@@ -18,12 +20,14 @@ const requestId = id();
 const oldSlotId = id();
 const newSlotId = id();
 const now = Date.parse('2026-12-07T10:00:00Z');
+// Create a time range relative to the test clock so dates stay predictable.
 const slot = (id, minutes) => ({
     _id: id, startsAt: new Date(now + minutes * 60_000), endsAt: new Date(now + (minutes + 30) * 60_000)
 });
 const oldSlot = slot(oldSlotId, 30);
 const newSlot = slot(newSlotId, 90);
 
+// Set up a controlled booking and capture changes without using the team's database.
 function fixture(t, options = {}) {
     t.mock.timers.enable({ apis: ['Date'], now });
     const initial = {
@@ -38,6 +42,7 @@ function fixture(t, options = {}) {
         _id: listingId, tutor, isActive: !options.inactive,
         availableSlots: { id: value => [oldSlot, options.slot ?? newSlot].find(s => String(s._id) === String(value)) }
     };
+    // Supply the saved listing that links the booking to its tutor.
     t.mock.method(TutoringListing, 'findById', () => ({
         select: () => ({ lean: async () => options.missingListing ? null : { tutor } }),
         session: async session => {
@@ -45,6 +50,7 @@ function fixture(t, options = {}) {
             return options.missingListing ? null : listing;
         }
     }));
+    // Imitate the tutor-wide listing query used to find other commitments.
     t.mock.method(TutoringListing, 'find', () => ({
         select: () => ({
             session: async session => {
@@ -53,6 +59,7 @@ function fixture(t, options = {}) {
             }
         })
     }));
+    // Return the stored revision so student actions can detect a competing update.
     t.mock.method(SessionRequest, 'findById', () => ({
         lean: async () => stored,
         session: session => {
@@ -60,6 +67,7 @@ function fixture(t, options = {}) {
             return { lean: async () => stored };
         }
     }));
+    // Simulate the search for other busy intervals during a change of time.
     t.mock.method(SessionRequest, 'find', () => ({
         session: session => {
             assert.equal(session, staged);
@@ -68,6 +76,7 @@ function fixture(t, options = {}) {
             };
         }
     }));
+    // Control whether an exact slot reservation already exists.
     t.mock.method(SessionRequest, 'exists', query => ({
         session: async session => {
             assert.equal(session, staged);
@@ -75,6 +84,7 @@ function fixture(t, options = {}) {
             return options.conflict ? { _id: id() } : null;
         }
     }));
+    // Stage the simulated changes together so a failed callback can discard them.
     async function transact(run) {
         if (options.beforeGuard) stored = options.beforeGuard(stored);
         const totalAttempts = options.retry ? 2 : 1;
@@ -89,17 +99,20 @@ function fixture(t, options = {}) {
             return result;
         }
     }
+    // Enter the simulated tutor guard so the test can insert another action before the read.
     t.mock.method(bookingProtection, 'withTutorBookingTransaction', async (owner, run) => {
         assert.equal(owner, tutor);
         return transact(run);
     });
     t.mock.method(bookingProtection, 'withBookingTransaction', transact);
+    // Stage a new request until the simulated transaction succeeds.
     t.mock.method(SessionRequest.prototype, 'save', async function ({ session }) {
         assert.equal(session, staged);
         this.__v = 0;
         staged.booking = this;
         return this;
     });
+    // Check the expected version before accepting a change to the in-memory booking.
     t.mock.method(SessionRequest, 'findOneAndUpdate', async (filter, update, { session }) => {
         assert.equal(session, staged);
         assert.deepEqual(filter, {
@@ -110,12 +123,14 @@ function fixture(t, options = {}) {
         staged.booking = { ...stored, ...update.$set, __v: stored.__v + 1 };
         return staged.booking;
     });
+    // Stage the matching alert and allow the test to deliberately fail delivery.
     t.mock.method(notificationService, 'notifyBookingEvent', async (event, session) => {
         assert.equal(session, staged);
         assert.equal(String(event.requestId), String(staged.booking._id));
         if (options.notificationFailure) throw new Error('Notification storage failed.');
         staged.event = { ...event, version: staged.booking.__v, recipient: listing.tutor };
     });
+    // Invoke the selected controller with test request data and capture its response.
     async function call(handler, body = {}, actor = student) {
         const res = {
             status(code) { this.code = code; return this; },
@@ -124,6 +139,7 @@ function fixture(t, options = {}) {
         await handler({ params: { id: String(requestId) }, body, user: { id: String(actor) } }, res);
         return { code: res.code, body: res.body };
     }
+    // Give assertions access to committed state and the number of transaction attempts.
     return { call, events, get stored() { return stored; }, get attempts() { return attempts; } };
 }
 
@@ -136,6 +152,7 @@ const mutations = [
 ];
 
 for (const [handler, type, body, status, message] of mutations) {
+    // Compare the alert recipient and revision with the booking actually committed.
     test(`${type} commits with the matching booking, tutor and existing response shape`, async t => {
         const db = fixture(t, { create: handler === createSessionRequest, retry: true });
         const result = await db.call(handler, body);
@@ -152,6 +169,7 @@ for (const [handler, type, body, status, message] of mutations) {
         }
     });
 
+    // Force alert delivery to fail and check that the booking remains unchanged.
     test(`${type} rolls back on notification storage failure`, async t => {
         const db = fixture(t, { create: handler === createSessionRequest, notificationFailure: true });
         const before = db.stored;
@@ -171,10 +189,13 @@ for (const [label, handler, body, actor, options, status] of [
     ['another student rescheduling', rescheduleSessionRequest, rescheduleBody, id(), {}, 403],
     ['another student cancelling', cancelSessionRequest, {}, id(), {}, 403],
     ['competing booking revision', rescheduleSessionRequest, rescheduleBody, student,
+        // Change the booking before the protected operation reads it again.
         { beforeGuard: current => ({ ...current, __v: 3 }) }, 409],
     ['competing acceptance', cancelSessionRequest, {}, student,
+        // Change the booking before the protected operation reads it again.
         { beforeGuard: current => ({ ...current, __v: 3, status: 'Accepted' }) }, 409]
 ]) {
+    // Exercise refusal paths and check that none creates a misleading alert.
     test(`${label} produces no booking notification`, async t => {
         const db = fixture(t, options);
         const result = await db.call(handler, body, actor);
@@ -183,6 +204,7 @@ for (const [label, handler, body, actor, options, status] of [
     });
 }
 
+// Compare event identities across legitimate moves and a repeated cancellation.
 test('legitimate reschedules use distinct revisions and repeat cancellation is rejected', async t => {
     const db = fixture(t);
     assert.equal((await db.call(rescheduleSessionRequest, rescheduleBody)).code, 200);
@@ -194,6 +216,7 @@ test('legitimate reschedules use distinct revisions and repeat cancellation is r
     ]);
 });
 
+// Simulate losing a reply after commit, then check the final write count.
 test('an unconfirmed commit returns 503 after a single committed change and notification', async t => {
     const db = fixture(t, { uncertain: true });
     const res = await db.call(cancelSessionRequest);
@@ -203,6 +226,7 @@ test('an unconfirmed commit returns 503 after a single committed change and noti
     assert.equal(db.events.length, 1);
 });
 
+// Remove the tutor reference to check that cancellation still works without an invented alert.
 test('an orphaned future booking remains cancellable by its student without a guessed recipient', async t => {
     const db = fixture(t, { missingListing: true });
     assert.equal((await db.call(cancelSessionRequest, {}, id())).code, 403);

@@ -1,3 +1,4 @@
+/* Arrange the account form and its illustration together on wider screens. */
 .auth-layout {
     display: grid;
     grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
@@ -36,6 +37,7 @@
 .auth-form { display: grid; gap: var(--space-4); }
 .auth-form .ui-field input { min-block-size: 3rem; }
 .auth-form > .ui-button { min-block-size: 3rem; margin-block-start: var(--space-1); }
+/* Position the visibility toggle relative to the password input. */
 .auth-password {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -58,6 +60,7 @@
 .auth-alternate { margin: var(--space-5) 0 0; color: var(--color-muted); }
 .auth-alternate a { font-weight: var(--weight-semibold); }
 
+/* Keep the decorative illustration independent of the interactive form. */
 .auth-visual {
     display: grid;
     place-content: center;
@@ -105,6 +108,7 @@
 .auth-art-chip--calendar { inset: auto auto 14% 10%; transform: rotate(-12deg); }
 .auth-visual-title { margin: 0; font-size: clamp(1.65rem, 3vw, 2.75rem); font-weight: var(--weight-bold); line-height: 1.1; letter-spacing: -.035em; }
 
+/* Apply these overrides only when the viewport is 48rem wide or narrower. */
 @media (max-width: 48rem) {
     .auth-layout { grid-template-columns: minmax(0, 1fr); max-inline-size: 33rem; }
     .auth-visual { display: none; }

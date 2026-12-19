@@ -1,3 +1,4 @@
+// Each string gives SVG drawing instructions for a named icon used by the interface.
 const paths = {
     brand: 'M3 5a5 5 0 0 1 4-1l5 2 5-2a5 5 0 0 1 4 1v14a5 5 0 0 0-4-1l-5 2-5-2a5 5 0 0 0-4 1z M12 6v14',
     overview: 'M3 10l9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 21v-7h6v7',
@@ -19,6 +20,7 @@ const paths = {
     send: 'm22 2-7 20-4-9-9-4 20-7zM22 2 11 13',
 };
 
+// Select the drawing by name so pages can reuse a consistent set of symbols.
 export default function Icon({ name }) {
     return (
         <svg className="ui-icon" viewBox="0 0 24 24" width="20" height="20" fill="none"

@@ -1,3 +1,4 @@
+/* Reusable controls share these styles so a button or alert behaves consistently across pages. */
 .ui-button {
     display: inline-flex;
     align-items: center;
@@ -27,6 +28,7 @@
     cursor: not-allowed;
 }
 
+/* Use a common layout for each label, input and any validation feedback. */
 .ui-field { display: grid; gap: var(--space-2); min-inline-size: 0; }
 .ui-field label { font-weight: var(--weight-semibold); }
 .ui-field input, .ui-field select, .ui-field textarea {
@@ -64,6 +66,7 @@
 .ui-page-header h1, .ui-page-header p { margin: 0; }
 .ui-page-header p { color: var(--color-muted); margin-block-start: var(--space-2); }
 
+/* Use compact labels for states that appear on booking and listing cards. */
 .ui-badge {
     display: inline-flex;
     padding: var(--space-1) var(--space-3);
@@ -79,6 +82,7 @@
 .ui-badge--accepted, .ui-alert--info { background: var(--color-info-soft); color: var(--color-info); }
 .ui-badge--cancelled { background: var(--color-primary-soft); color: var(--color-primary); }
 
+/* Share a consistent message area for loading, empty and error views. */
 .ui-page-state { padding: var(--space-8) var(--space-4); text-align: center; }
 .ui-page-state p { color: var(--color-muted); }
 .ui-page-state--error p { color: var(--color-error); }
@@ -87,6 +91,7 @@
 .ui-rating { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .ui-rating-stars { color: var(--color-warning); letter-spacing: .08em; }
 
+/* Keep content available to assistive technology without adding a visible label. */
 .visually-hidden {
     position: absolute;
     inline-size: 1px;

@@ -1,3 +1,4 @@
+// Draw a five-star scale from the supplied rating value.
 export default function Rating({ value }) {
     return (
         <span className="ui-rating">

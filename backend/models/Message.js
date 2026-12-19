@@ -1,6 +1,7 @@
 
 const mongoose = require('mongoose');
 
+// Each message belongs to one conversation and points to the user who sent it.
 const messageSchema = new mongoose.Schema({
     conversation: {
         type: mongoose.Schema.Types.ObjectId,
@@ -12,6 +13,7 @@ const messageSchema = new mongoose.Schema({
         ref: 'User',
         required: true
     },
+    // Trim the text and enforce the same size limit as the chat input.
     content: {
         type: String,
         required: true,

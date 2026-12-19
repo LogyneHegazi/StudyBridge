@@ -1,3 +1,4 @@
+/* Style the star choices and written feedback shared by the review form and saved reviews. */
 .reviews-page { max-inline-size: 68rem; margin-inline: auto; }
 .reviews-page--form { max-inline-size: 49rem; }
 .reviews-page > .ui-page-header p { color: #656C79; }

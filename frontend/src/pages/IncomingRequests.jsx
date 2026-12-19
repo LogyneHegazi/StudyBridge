@@ -21,14 +21,17 @@ const actions = {
     Completed: { label: 'Mark as Completed', progress: 'Completing…', className: 'ui-button' }
 };
 
+// Get a fresh time for deciding whether a booking action is still available.
 const readClock = () => Date.now();
 
+// Parse the stored dates and flag missing or reversed times before enabling time-sensitive actions.
 function getSchedule(request) {
     const start = typeof request.scheduledAt === 'string' ? Date.parse(request.scheduledAt) : NaN;
     const end = typeof request.scheduledEndAt === 'string' ? Date.parse(request.scheduledEndAt) : NaN;
     return { start, end, verified: Number.isFinite(start) && Number.isFinite(end) && end > start };
 }
 
+// Explain why a tutor cannot yet complete a lesson or can no longer accept a request.
 function unavailableReason(request, now) {
     const { start, end, verified } = getSchedule(request);
 
@@ -47,10 +50,13 @@ function unavailableReason(request, now) {
     return '';
 }
 
+// Arrange a redraw at the next booking boundary so the buttons change even without a click.
 function useScheduleClock(requests, now, setNow) {
+    // Recalculate the next wake-up time whenever the queue or the displayed clock changes.
     useEffect(() => {
         let next = Infinity;
 
+        // Pending requests change at their start. Accepted lessons become completable at their end.
         for (const request of requests) {
             const { start, end, verified } = getSchedule(request);
             const boundary = request.status === 'Pending' ? start : end;
@@ -62,8 +68,10 @@ function useScheduleClock(requests, now, setNow) {
 
         if (!Number.isFinite(next)) return;
 
+        // Refresh the stored clock when the timer fires or the user returns to the tab.
         const syncTime = () => setNow(Date.now());
 
+        // Schedule one wake-up near the next change instead of redrawing every second.
         const timer = window.setTimeout(
             syncTime,
             Math.max(0, Math.min(next - Date.now(), 2_147_483_647))
@@ -72,6 +80,7 @@ function useScheduleClock(requests, now, setNow) {
         window.addEventListener('focus', syncTime);
         document.addEventListener('visibilitychange', syncTime);
 
+        // Cancel the timer and listeners before scheduling a new boundary for a changed queue.
         return () => {
             window.clearTimeout(timer);
             window.removeEventListener('focus', syncTime);
@@ -80,6 +89,7 @@ function useScheduleClock(requests, now, setNow) {
     }, [requests, now, setNow]);
 }
 
+// Convert a failed status update into a message the tutor can act on.
 function responseError(status, message) {
     switch (status) {
         case 400: return message || 'This status change is invalid.';
@@ -92,6 +102,7 @@ function responseError(status, message) {
     }
 }
 
+// Display one student's request. The parent supplies the current time, busy state and update handler.
 function RequestCard({ request, now, busy, operation, onUpdate }) {
     const { unreadByRequest } = useActivity();
     const unreadMessages = unreadByRequest[request._id] ?? 0;
@@ -102,6 +113,7 @@ function RequestCard({ request, now, busy, operation, onUpdate }) {
     const warning = canReject || canComplete ? blocker : !verified && blocker;
     const warningId = `schedule-${request._id}`;
 
+    // Match a proposed status to a button and show progress only for the running action.
     function actionButton(status, unavailable = false) {
         const action = actions[status];
         const running = operation?.id === request._id && operation.status === status;
@@ -139,6 +151,7 @@ function RequestCard({ request, now, busy, operation, onUpdate }) {
             {warning && <p id={warningId} className="ui-alert request-warning">{warning}</p>}
 
             <div className="ui-actions">
+                {/* Offer decisions for pending requests and completion for accepted ones. The API enforces these rules again. */}
                 {canReject && actionButton('Accepted', Boolean(blocker))}
                 {canReject && actionButton('Rejected')}
                 {canComplete && actionButton('Completed', Boolean(blocker))}
@@ -152,22 +165,28 @@ function RequestCard({ request, now, busy, operation, onUpdate }) {
     );
 }
 
+// Load the tutor's queue, filter it by status and coordinate decisions with the server.
 function IncomingRequests() {
+    // Keep the entire queue, the selected status and a clock for time-sensitive controls.
     const [requests, setRequests] = useState([]);
     const [filter, setFilter] = useState('All');
     const [now, setNow] = useState(Date.now);
     const [loading, setLoading] = useState(true);
+    // Track the action in progress and whether another read is needed before accepting a new decision.
     const [operation, setOperation] = useState(null);
     const [needsRefresh, setNeedsRefresh] = useState(true);
+    // Keep a failed decision separate from a failed refresh after a successful decision.
     const [error, setError] = useState('');
     const [refreshError, setRefreshError] = useState('');
     const [message, setMessage] = useState('');
 
+    // Keep a reference to the current request so a delayed response cannot take over a newer operation.
     const activeOperation = useRef(null);
     const token = localStorage.getItem('token');
 
     useScheduleClock(requests, now, setNow);
 
+    // Read the tutor's incoming bookings and ignore requests cancelled by a later navigation.
     const loadRequests = useCallback(async (controller, afterUpdate = false) => {
         setRefreshError('');
 
@@ -180,6 +199,7 @@ function IncomingRequests() {
                 cache: 'no-store'
             });
 
+            // Treat an expired login differently from a valid user who lacks permission to see the requests.
             if (!response.ok) {
                 if ([401, 403].includes(response.status) && activeOperation.current === controller) {
                     setRequests([]);
@@ -194,6 +214,7 @@ function IncomingRequests() {
             const data = await response.json();
 
             if (!Array.isArray(data.requests)) throw new Error(problem);
+            // Ignore a delayed response if a newer operation has taken over the page.
             if (activeOperation.current !== controller) return false;
 
             setRequests(data.requests);
@@ -213,6 +234,7 @@ function IncomingRequests() {
         }
     }, [token]);
 
+    // Reuse the same refresh callback for the initial read and the tutor's manual refresh.
     const refresh = useCallback(async () => {
         if (activeOperation.current) return;
 
@@ -230,9 +252,11 @@ function IncomingRequests() {
         }
     }, [loadRequests]);
 
+    // Start loading when the page opens and cancel outstanding work when it closes.
     useEffect(() => {
         refresh();
 
+        // Abort the current request so a response cannot update a page the tutor has left.
         return () => {
             const controller = activeOperation.current;
             activeOperation.current = null;
@@ -240,11 +264,13 @@ function IncomingRequests() {
         };
     }, [refresh]);
 
+    // Send the requested change with the slot, status and version shown when the tutor clicked.
     async function updateStatus(request, status) {
         if (activeOperation.current || needsRefresh) return;
 
         const clickedAt = readClock();
 
+        // Check the clock again at click time because the lesson might have started after the last render.
         if (status !== 'Rejected' && unavailableReason(request, clickedAt)) {
             setNow(clickedAt);
             return;
@@ -258,6 +284,7 @@ function IncomingRequests() {
         setMessage('');
 
         try {
+            // Include the tutor's original view in the PATCH so the server can detect a concurrent reschedule.
             const response = await fetch(`${requestsUrl}/${request._id}/status`, {
                 method: 'PATCH',
                 headers: {
@@ -273,16 +300,19 @@ function IncomingRequests() {
                 signal: controller.signal
             });
 
+            // A response may have no JSON body. Check the HTTP result before treating the update as confirmed.
             const data = await response.json().catch(() => null);
 
             if (activeOperation.current !== controller) return;
 
+            // Confirm the returned status before telling the tutor the action succeeded.
             if (response.ok && data?.request?.status === status) {
                 setMessage(data.message || 'The request status was updated.');
                 await loadRequests(controller, true);
             } else if ([400, 401, 403, 404, 409].includes(response.status)) {
                 setError(responseError(response.status, data?.message));
 
+                // A conflict can mean the student just changed the booking. Reload before another decision.
                 if ([400, 404, 409].includes(response.status)) {
                     await loadRequests(controller, true);
                 }
@@ -295,6 +325,7 @@ function IncomingRequests() {
                 await reconcileUncertainUpdate(controller, responseError(response.status));
             }
         } catch {
+            // A network failure leaves the outcome unknown. Read the server's current view instead of sending the change twice.
             if (activeOperation.current === controller) {
                 await reconcileUncertainUpdate(
                     controller,
@@ -309,6 +340,7 @@ function IncomingRequests() {
         }
     }
 
+    // Reload the queue after an unclear response because the database change might already have committed.
     async function reconcileUncertainUpdate(controller, explanation) {
         setError(explanation);
 
@@ -320,10 +352,12 @@ function IncomingRequests() {
     }
 
     const busy = Boolean(operation);
+    // Apply the selected status locally so switching filters does not make another API call.
     const filteredRequests = requests.filter(
         request => filter === 'All' || request.status === filter
     );
 
+    // Count the full queue by status so changing the filter leaves the summary totals intact.
     const counts = statuses.slice(1).map(status => ({
         label: status,
         status,
@@ -359,6 +393,7 @@ function IncomingRequests() {
             </div>
 
             {loading && <PageState kind="loading" title="Loading incoming requests…" />}
+            {/* A failed refresh can leave old cards visible. Warn the tutor before another decision. */}
             {!loading && needsRefresh && requests.length > 0 && (
                 <Alert tone="warning">Refresh requests to verify their current status before taking another action.</Alert>
             )}
@@ -367,6 +402,7 @@ function IncomingRequests() {
             )}
 
             <div className="booking-grid">
+                {/* Pass the shared clock and action handler to each card so all buttons follow the same rules. */}
                 {filteredRequests.map(request => (
                     <RequestCard key={request._id} request={request} now={now}
                         busy={busy || needsRefresh} operation={operation} onUpdate={updateStatus} />

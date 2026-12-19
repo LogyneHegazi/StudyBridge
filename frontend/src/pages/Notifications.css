@@ -1,3 +1,4 @@
+/* Distinguish unread items and group the controls used to filter or mark alerts. */
 .notifications-page { max-inline-size: 66rem; margin-inline: auto; }
 .notifications-page > .ui-page-header p { color: #656C79; }
 .notification-toolbar {
@@ -12,6 +13,7 @@
 .notification-feedback { display: grid; gap: var(--space-2); }
 .notification-feedback:not(:empty) { margin-block-end: var(--space-4); }
 .notification-list { display: grid; gap: var(--space-3); }
+/* Group the event description with its time and any available actions. */
 .notification-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); }
 .notification-card-unread { border-inline-start: 3px solid var(--color-primary); background: #faf8ff; }
 .notification-icon {
@@ -33,6 +35,7 @@
 .notification-content p { margin-block-end: var(--space-3); white-space: pre-wrap; }
 .notification-more { margin-block-start: var(--space-4); }
 
+/* Apply these overrides only when the viewport is 30rem wide or narrower. */
 @media (max-width: 30rem) {
     .notification-toolbar .ui-field { max-inline-size: none; }
     .notification-card { grid-template-columns: minmax(0, 1fr); }

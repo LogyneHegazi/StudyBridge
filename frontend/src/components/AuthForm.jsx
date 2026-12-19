@@ -5,15 +5,19 @@ import FormField from './ui/FormField';
 import Icon from './ui/Icon';
 import '../pages/Auth.css';
 
+// Share one form between login and registration. The parent supplies the endpoint and success callback.
 export default function AuthForm({ endpoint, onLogin, registering = false, expired = false }) {
     const navigate = useNavigate();
+    // A ref blocks a second submission immediately, even before React redraws the disabled button.
     const submitting = useRef(false);
+    // Track progress, submission errors and password visibility independently of the input text.
     const [pending, setPending] = useState(false);
     const [error, setError] = useState('');
     const [passwordVisible, setPasswordVisible] = useState(false);
     const submitLabel = registering ? 'Create Account' : 'Log in';
     const pendingLabel = registering ? 'Creating account…' : 'Logging in…';
 
+    // Read the form, send JSON to the chosen auth endpoint and pass a successful login back to App.
     async function handleSubmit(event) {
         event.preventDefault();
         if (submitting.current) return;
@@ -23,11 +27,13 @@ export default function AuthForm({ endpoint, onLogin, registering = false, expir
         setPending(true);
         setError('');
         try {
+            // Send the form as JSON. The parent selects the login or registration controller through the endpoint.
             const response = await fetch(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(Object.fromEntries(fields)),
             });
+            // HTTP errors still return a response. Read its message before deciding whether to call onLogin.
             const data = await response.json();
             if (!response.ok) {
                 setError(data.message || (registering ? 'Could not create your account.' : 'Could not log in.'));
@@ -56,6 +62,7 @@ export default function AuthForm({ endpoint, onLogin, registering = false, expir
                 {expired && <Alert tone="warning">Your session has expired. Please log in again.</Alert>}
                 {error && <Alert tone="error">{error}</Alert>}
                 <form className="auth-form" onSubmit={handleSubmit} aria-busy={pending}>
+                    {/* Only new accounts need a full name. Returning users authenticate with email and password. */}
                     {registering && (
                         <FormField label="Full name">
                             <input name="name" autoComplete="name" required />

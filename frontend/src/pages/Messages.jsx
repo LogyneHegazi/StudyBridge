@@ -10,13 +10,16 @@ import './Messages.css';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
+// Display conversation previews and let the user narrow the inbox to chats with unread messages.
 export default function Messages() {
     const { refreshActivity, unreadByRequest } = useActivity();
+    // Keep the full inbox even when the unread-only view hides some rows.
     const [conversations, setConversations] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [unreadOnly, setUnreadOnly] = useState(false);
 
+    // Fetch the signed-in user's conversations without keeping a cancelled page request alive.
     const load = useCallback(async signal => {
         try {
             const response = await fetch('http://localhost:3000/api/messages/conversations', { headers: authHeader(), signal });
@@ -32,18 +35,22 @@ export default function Messages() {
         }
     }, []);
 
+    // Refresh the inbox while this screen is active and stop background work when it closes.
     useEffect(() => {
         const controller = new AbortController();
+        // Start the inbox read and update the shared badge when this screen opens.
         const start = window.setTimeout(() => {
             load(controller.signal);
             refreshActivity();
         }, 0);
+        // Cancel both a scheduled start and any read already in progress.
         return () => {
             window.clearTimeout(start);
             controller.abort();
         };
     }, [load, refreshActivity]);
 
+    // Apply the unread switch locally so it can be reversed without losing conversations.
     const shown = conversations.filter(item => !unreadOnly || (unreadByRequest[item.sessionRequestId] ?? item.unreadCount) > 0);
 
     return (
@@ -62,6 +69,7 @@ export default function Messages() {
                             description={unreadOnly ? undefined : 'Open a session and choose Message Tutor or Message Student to start one.'} />
                     )}
                     <ul className="messages-list">
+                        {/* Each preview links to a booking, which the chat page resolves to an authorized room. */}
                         {shown.map(item => (
                             <li key={item.conversationId}>
                                 <Link to={`/chat/${item.sessionRequestId}`} className="ui-card messages-item"

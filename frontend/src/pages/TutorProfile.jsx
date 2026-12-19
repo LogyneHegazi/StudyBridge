@@ -9,10 +9,13 @@ import PageState from '../components/ui/PageState';
 import './Listings.css';
 import './TutorProfile.css';
 
+// Use the route's tutor ID to fetch teaching details and show the matching listings and reviews.
 export default function TutorProfile() {
     const { id } = useParams();
+    // Keep the response tied to the requested tutor while a different profile may be loading.
     const [result, setResult] = useState(null);
 
+    // Reload when navigation selects a different tutor and cancel the previous request.
     useEffect(() => {
         const controller = new AbortController();
 
@@ -20,6 +23,7 @@ export default function TutorProfile() {
             headers: authHeader(),
             signal: controller.signal,
         })
+            // Read the selected tutor's response before deciding whether to show a profile or an error.
             .then(async response => {
                 if (controller.signal.aborted || handleExpiredLogin(response)) return;
                 const data = await response.json();
@@ -66,6 +70,7 @@ export default function TutorProfile() {
             </div>
 
             <dl className="tutor-facts ui-panel">
+                {/* Render academic details using the labels prepared from the profile data. */}
                 {academicDetails.map(([label, value]) => (
                     <div key={label}>
                         <dt>{label}</dt>
@@ -93,6 +98,7 @@ export default function TutorProfile() {
                 <h2>Active tutoring listings</h2>
                 {listings.length ? (
                     <div className="market-grid">
+                        {/* Display the active listings returned for this tutor alongside the profile. */}
                         {listings.map(listing => (
                             <article key={listing._id} className="ui-card market-card">
                                 <div className="listing-meta">

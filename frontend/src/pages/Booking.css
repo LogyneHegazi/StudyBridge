@@ -1,5 +1,7 @@
+/* Both participants use the same card styles for the person, dates and booking status. */
 .booking-page { max-inline-size: 74rem; margin-inline: auto; }
 .booking-page > .ui-page-header p { color: #656C79; }
+/* Let status totals wrap into fewer columns as the space available for each count shrinks. */
 .booking-summary {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
@@ -23,6 +25,7 @@
 }
 .booking-page .ui-badge--cancelled { background: var(--color-neutral-soft); color: var(--color-dark-purple); }
 .booking-feedback { display: grid; gap: var(--space-2); margin-block-end: var(--space-4); }
+/* Fit as many booking cards as the container allows without forcing a wide card off a phone screen. */
 .booking-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
@@ -41,6 +44,7 @@
 .booking-meta { align-items: center; margin-block-start: var(--space-2); font-size: var(--font-small); }
 .booking-person { align-items: center; }
 .booking-person-role { color: var(--color-muted); font-size: var(--font-small); }
+/* Group the calendar icon with the date and start and end labels from BookingSchedule. */
 .booking-schedule {
     display: flex;
     align-items: flex-start;

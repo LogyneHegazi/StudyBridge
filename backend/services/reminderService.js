@@ -7,6 +7,7 @@ const notificationService = require('./notificationService');
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const TWENTY_FOUR_HOURS_MS = 24 * ONE_HOUR_MS;
 
+// Choose the one-hour or day-ahead reminder from the time left before the session.
 function getReminderWindowKey(scheduledAt, now = new Date()) {
     if (!(scheduledAt instanceof Date) || !Number.isFinite(scheduledAt.getTime())) {
         return null;
@@ -18,6 +19,7 @@ function getReminderWindowKey(scheduledAt, now = new Date()) {
     return deltaMs <= ONE_HOUR_MS ? '1h' : '24h';
 }
 
+// Identify a reminder by booking revision, recipient, start time and window so retries can reuse it.
 function buildReminderEventKey(requestId, version, recipientId, scheduledAt, reminderKey) {
     return [
         String(requestId),
@@ -29,6 +31,7 @@ function buildReminderEventKey(requestId, version, recipientId, scheduledAt, rem
     ].join(':');
 }
 
+// Recheck the schedule under the tutor guard before notifying both participants.
 async function deliverReminderForBooking(candidate) {
     const reminderKey = getReminderWindowKey(candidate.scheduledAt, new Date());
     if (!reminderKey) {
@@ -40,6 +43,7 @@ async function deliverReminderForBooking(candidate) {
         return { sent: false, reason: 'missing-participants' };
     }
 
+    // Remember the version and scheduled start so a later reschedule invalidates this reminder.
     const expectedVersion = candidate.__v ?? 0;
     const expectedStartMs = candidate.scheduledAt.getTime();
     const studentKey = buildReminderEventKey(
@@ -57,6 +61,7 @@ async function deliverReminderForBooking(candidate) {
         reminderKey
     );
 
+    // Skip a repeated sweep if both recipients already received this reminder.
     const existingCount = await Notification.countDocuments({
         eventKey: { $in: [studentKey, tutorKey] }
     });
@@ -64,6 +69,7 @@ async function deliverReminderForBooking(candidate) {
         return { sent: false, reason: 'already-sent' };
     }
 
+    // Read again under the same tutor guard that coordinates competing booking updates.
     return bookingProtection.withTutorBookingTransaction(tutorId, async session => {
         const current = await SessionRequest.findById(candidate._id)
             .select('_id listing student status scheduledAt __v')
@@ -81,6 +87,7 @@ async function deliverReminderForBooking(candidate) {
             return { sent: false, reason: 'tutor-changed' };
         }
 
+        // Do not send a reminder for a cancelled, moved or otherwise changed session.
         if (
             current.status !== 'Accepted' ||
             (current.__v ?? 0) !== expectedVersion ||
@@ -90,11 +97,13 @@ async function deliverReminderForBooking(candidate) {
             return { sent: false, reason: 'booking-changed' };
         }
 
+        // Time can cross the one-hour boundary while the database work is running.
         const currentKey = getReminderWindowKey(current.scheduledAt, new Date());
         if (currentKey !== reminderKey) {
             return { sent: false, reason: 'window-changed' };
         }
 
+        // Write both alerts in one transaction so either both participants are notified or neither is.
         await notificationService.notifyBookingEvent(
             {
                 requestId: current._id,
@@ -118,6 +127,7 @@ async function deliverReminderForBooking(candidate) {
     });
 }
 
+// Find accepted bookings in the next day and handle a failure without skipping the remaining bookings.
 async function processUpcomingReminders(now = new Date()) {
     const horizon = new Date(now.getTime() + TWENTY_FOUR_HOURS_MS);
     const candidates = await SessionRequest.find({
@@ -141,10 +151,12 @@ async function processUpcomingReminders(now = new Date()) {
     return results;
 }
 
+// Schedule the first check and later repeats, returning a cleanup function for server shutdown.
 function startReminderScheduler({ intervalMs = 60_000, initialDelayMs = 30_000 } = {}) {
     let running = false;
     let stopped = false;
 
+    // Skip overlapping runs in this process and release the running flag even if delivery fails.
     const runSweep = async () => {
         if (stopped || running) return;
         running = true;
@@ -157,12 +169,14 @@ function startReminderScheduler({ intervalMs = 60_000, initialDelayMs = 30_000 }
         }
     };
 
+    // Use a short initial delay followed by regular checks while the server is running.
     const initialTimer = setTimeout(runSweep, initialDelayMs);
     initialTimer.unref();
 
     const intervalTimer = setInterval(runSweep, intervalMs);
     intervalTimer.unref();
 
+    // Stop both timers when the HTTP server closes, including at the end of a test.
     return () => {
         stopped = true;
         clearTimeout(initialTimer);

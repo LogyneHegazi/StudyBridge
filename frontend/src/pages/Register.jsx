@@ -1,5 +1,6 @@
 import AuthForm from '../components/AuthForm';
 
+// Configure the shared form to ask for a name and create a new account.
 export default function Register({ onLogin }) {
     return (
         <AuthForm

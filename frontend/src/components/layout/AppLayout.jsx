@@ -6,13 +6,16 @@ import Icon from '../ui/Icon';
 import AppSidebar from './AppSidebar';
 import { getPageTitle } from './navigation';
 
+// Wrap the current page in public or signed-in navigation based on the user passed by App.
 export default function AppLayout({ user, onLogout, children }) {
     const location = useLocation();
     const navigate = useNavigate();
     const { unreadCount } = useNotifications();
+    // Tie the open mobile menu to a location so changing pages closes it.
     const [menuLocation, setMenuLocation] = useState(null);
     const menuOpen = menuLocation === location;
     const menuToggle = useRef(null);
+    // Read the desktop preference once when the layout first renders.
     const [collapsed, setCollapsed] = useState(() => {
         try { return localStorage.getItem('sidebarCollapsed') === 'true'; } catch { return false; }
     });
@@ -20,10 +23,12 @@ export default function AppLayout({ user, onLogout, children }) {
 
     if (menuLocation && !menuOpen) setMenuLocation(null);
 
+    // Register keyboard and window listeners for the menu and clean them up when the layout changes.
     useEffect(() => {
         if (!menuOpen) return;
         const compact = window.matchMedia('(max-width: 56rem)');
 
+        // Give keyboard users a way to dismiss the mobile menu.
         function closeOnEscape(event) {
             if (event.key === 'Escape' && compact.matches) {
                 setMenuLocation(null);
@@ -31,19 +36,23 @@ export default function AppLayout({ user, onLogout, children }) {
             }
         }
 
+        // Close the temporary menu when the screen layout changes.
         function closeOnResize(event) {
             if (!event.matches) setMenuLocation(null);
         }
 
         document.addEventListener('keydown', closeOnEscape);
         compact.addEventListener('change', closeOnResize);
+        // Remove both listeners so reopening the menu does not accumulate duplicate event handlers.
         return () => {
             document.removeEventListener('keydown', closeOnEscape);
             compact.removeEventListener('change', closeOnResize);
         };
     }, [menuOpen]);
 
+    // Remember the collapsed desktop sidebar preference across visits when browser storage is available.
     function toggleSidebar() {
+        // Derive the next setting from the last one even when two clicks arrive close together.
         setCollapsed(previous => {
             const next = !previous;
             try { localStorage.setItem('sidebarCollapsed', String(next)); } catch { /* storage unavailable */ }
@@ -51,12 +60,14 @@ export default function AppLayout({ user, onLogout, children }) {
         });
     }
 
+    // Dismiss the mobile menu after a link is selected.
     function handleNavigation(event) {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         setMenuLocation(null);
         main.current?.focus({ preventScroll: true });
     }
 
+    // Close the navigation and ask App to clear the login.
     function handleLogout() {
         setMenuLocation(null);
         onLogout();
@@ -70,6 +81,7 @@ export default function AppLayout({ user, onLogout, children }) {
     return (
         <div className={user ? 'app-shell' : 'public-shell'} data-sidebar={user && collapsed ? 'collapsed' : 'expanded'}>
             <a href="#main-content" className="skip-link" onClick={() => setMenuLocation(null)}>Skip to content</a>
+            {/* Signed-in users get the dashboard controls. Visitors get the public header. */}
             {user ? (
                 <>
                     <header className="app-topbar">
@@ -91,6 +103,7 @@ export default function AppLayout({ user, onLogout, children }) {
                                 aria-label={unreadCount === null ? 'Notifications' : `Notifications, ${unreadCount} unread`}
                                 onClick={handleNavigation}>
                                 <Icon name="bell" />
+                                {/* An unknown count is different from a confirmed zero, so wait for a successful badge request. */}
                                 {unreadCount !== null && (
                                     <span className="shell-notification-count" aria-hidden="true">{unreadCount}</span>
                                 )}

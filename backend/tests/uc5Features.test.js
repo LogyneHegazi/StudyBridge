@@ -1,3 +1,4 @@
+// Supply predictable database and calendar results for student booking, reminder and synchronization tests.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const mongoose = require('mongoose');
@@ -16,8 +17,10 @@ const {
 } = require('../controllers/sessionRequestController');
 const { syncSessionToCalendar } = require('../controllers/calendarController');
 
+// Create a sample MongoDB ID without inserting any data.
 const oid = () => new mongoose.Types.ObjectId();
 
+// Provide a lightweight Express response for checking status codes and response bodies.
 function makeRes() {
     return {
         status(code) {
@@ -31,6 +34,7 @@ function makeRes() {
     };
 }
 
+// Supply chainable database operations backed by predictable test data.
 function makeQuery(result) {
     return {
         session() { return this; },
@@ -44,6 +48,7 @@ function makeQuery(result) {
     };
 }
 
+// Compare the browser's revision with the saved request before applying student changes.
 test('UC5 browser-observed revision validation blocks stale tabs with 409 and malformed expected fields with 400', async t => {
     const now = Date.parse('2026-12-08T12:00:00Z');
     t.mock.timers.enable({ apis: ['Date'], now });
@@ -112,6 +117,7 @@ test('UC5 browser-observed revision validation blocks stale tabs with 409 and ma
     assert.equal(guardSpy.mock.callCount(), 0);
 });
 
+// Test the replacement schedule against other offers by the same tutor.
 test('UC5 reschedule enforces tutor-wide overlap check and allows consecutive slots', async t => {
     const now = Date.parse('2026-12-08T12:00:00Z');
     t.mock.timers.enable({ apis: ['Date'], now });
@@ -178,6 +184,7 @@ test('UC5 reschedule enforces tutor-wide overlap check and allows consecutive sl
     t.mock.method(SessionRequest, 'find', () => makeQuery([otherAccepted]));
     t.mock.method(bookingProtection, 'withTutorBookingTransaction', async (_owner, fn) => fn({}));
     t.mock.method(notificationService, 'notifyBookingEvent', async () => {});
+    // Capture the update condition to ensure the move changes the intended request.
     t.mock.method(SessionRequest, 'findOneAndUpdate', async (_filter, update) => ({
         ...stored,
         ...update.$set,
@@ -215,6 +222,7 @@ test('UC5 reschedule enforces tutor-wide overlap check and allows consecutive sl
     assert.equal(consecutiveRes.body.sessionRequest.__v, 2);
 });
 
+// Inspect the response fields that My Sessions needs for safe time selection.
 test('getMySessions exposes version, scheduledEndAt, bookedSlotsByListing and tutorBusyIntervals', async t => {
     const now = Date.parse('2026-12-08T12:00:00Z');
     const studentId = oid();
@@ -253,12 +261,14 @@ test('getMySessions exposes version, scheduledEndAt, bookedSlotsByListing and tu
     };
 
     let sessionFindCall = 0;
+    // Supply both the student's sessions and related reservations for availability checks.
     t.mock.method(SessionRequest, 'find', () => {
         sessionFindCall++;
         if (sessionFindCall === 1) return makeQuery([mySession]);
         if (sessionFindCall === 2) return makeQuery([{ listing: listingA, slotId: slot1 }]);
         return makeQuery([busyAccepted]);
     });
+    // Return the tutor's other listings so the controller can combine their schedules.
     t.mock.method(TutoringListing, 'find', () => makeQuery([
         { _id: listingA, tutor: tutorId },
         { _id: listingB, tutor: tutorId }
@@ -273,6 +283,7 @@ test('getMySessions exposes version, scheduledEndAt, bookedSlotsByListing and tu
     assert.equal(res.body.tutorBusyIntervals[String(tutorId)][0].requestId, String(busyAccepted._id));
 });
 
+// Move the simulated clock through reminder windows and check for stale or repeated deliveries.
 test('reminderService sends 24h and 1h reminders inside TutorBookingGuard and prevents duplicates or stale sends', async t => {
     const now = Date.parse('2026-12-08T12:00:00Z');
     t.mock.timers.enable({ apis: ['Date'], now });
@@ -334,6 +345,7 @@ test('reminderService sends 24h and 1h reminders inside TutorBookingGuard and pr
     assert.equal(sentEvents.length, 2);
 });
 
+// Use a simulated Google API to follow one event across creation, time changes and cancellation.
 test('calendarSyncService creates, updates on reschedule, removes on cancel, and prevents duplicates', async t => {
     process.env.GOOGLE_CLIENT_ID = 'test-client-id';
     process.env.GOOGLE_CLIENT_SECRET = 'test-client-secret';
@@ -389,6 +401,7 @@ test('calendarSyncService creates, updates on reschedule, removes on cancel, and
         select: async () => (String(id) === String(studentId) ? studentUser : null)
     }));
     const syncUpdates = [];
+    // Record calendar identifiers and synchronization results without updating a real booking.
     t.mock.method(SessionRequest, 'findByIdAndUpdate', async (_id, update) => {
         syncUpdates.push(update.$set);
         return bookingDoc;
@@ -396,6 +409,7 @@ test('calendarSyncService creates, updates on reschedule, removes on cancel, and
 
     const apiCalls = [];
     let eventExists = false;
+    // Respond to calendar HTTP methods in memory so no Google account is needed.
     t.mock.method(global, 'fetch', async (url, opts) => {
         apiCalls.push({ url, method: opts.method, body: opts.body ? JSON.parse(opts.body) : null });
         if (opts.method === 'PATCH' && !eventExists) {

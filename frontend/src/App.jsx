@@ -29,22 +29,27 @@ import TutorProfile from './pages/TutorProfile';
 import { getSavedUser, saveLogin, clearLogin, authHeader, handleExpiredLogin } from './services/auth';
 
 
+// Keep the signed-in user above the routes so every page sees the same login state.
 function App() {
     // Who is logged in. getSavedUser() also clears a broken or half saved login
     const [user, setUser] = useState(getSavedUser);
     const token = user ? localStorage.getItem('token') : null;
 
+    // Save the authenticated account and update React so protected pages become available.
     const handleLogin = (userData, token) => {
         saveLogin(userData, token);
         setUser(userData);
     };
 
+    // Clear the saved login and reset the user shown by the application.
     const handleLogout = () => {
         clearLogin();
         setUser(null);
     };
 
+    // Listen for login changes from other tabs and remove the listener when App unmounts.
     useEffect(() => {
+        // Recheck the browser's saved account when another tab changes the login.
         function syncStoredUser(event) {
             if (event.key === 'token' || event.key === 'user' || event.key === null) {
                 setUser(getSavedUser());
@@ -59,11 +64,13 @@ function App() {
     // Ask the backend "who am I?" when the app opens, then every minute.
     // If the token has expired, handleExpiredLogin clears everything
     // and sends the user to the login page, whatever page they are on.
+    // Restart this check when the active user changes so a logged-out page has no polling timer.
     useEffect(() => {
         if (!user) {
             return;
         }
 
+        // Ask the API to validate the saved session before continuing to rely on it.
         function checkLogin() {
             fetch('http://localhost:3000/api/auth/me', { headers: authHeader() })
                 .then((res) => handleExpiredLogin(res))
@@ -81,6 +88,7 @@ function App() {
     const app = (
         <BrowserRouter>
             <AppLayout user={user} onLogout={handleLogout}>
+                {/* React Router chooses the matching page here. ProtectedRoute checks login before rendering private pages. */}
                 <Routes>
                     <Route path="/" element={<Home user={user} />} />
 
@@ -209,6 +217,7 @@ function App() {
         </BrowserRouter>
     );
 
+    // Key both providers by the token so switching accounts starts with fresh counts and requests.
     return (
         <NotificationProvider key={token} token={token}>
             <ActivityProvider key={token} token={token}>

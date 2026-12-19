@@ -3,11 +3,13 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
 // Creates a login token that contains the user's id
+// Sign the database ID for seven days so later requests can identify this account without resending a password.
 const createToken = (userId) => {
   return jwt.sign({ id: userId }, process.env.JWT_SECRET, { expiresIn: '7d' });
 };
 
 // POST /api/auth/register
+// Validate the form, store a password hash and return a token so React can sign in immediately.
 const register = async (req, res) => {
   try {
     const { name, email, password } = req.body || {};
@@ -45,12 +47,14 @@ const register = async (req, res) => {
       return res.status(409).json({ message: 'This email is already registered' });
     }
 
+    // Hash the password before inserting the account. The original text never goes into the user document.
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const user = await User.create({ name: cleanName, email: cleanEmail, password: hashedPassword });
 
     const token = createToken(user._id);
 
+    // HTTP 201 tells React a new account exists. Return only the fields needed for login.
     res.status(201).json({
       token,
       user: { id: user._id, name: user.name, email: user.email }
@@ -67,6 +71,7 @@ const register = async (req, res) => {
 };
 
 // POST /api/auth/login
+// Look up the normalized email and compare the submitted password with the stored hash.
 const login = async (req, res) => {
   try {
     const { email, password } = req.body || {};
@@ -81,6 +86,7 @@ const login = async (req, res) => {
 
     const cleanEmail = email.trim().toLowerCase();
 
+    // The schema hides passwords by default, so login explicitly requests the hash for comparison.
     const user = await User.findOne({ email: cleanEmail }).select('+password');
     if (!user) {
       return res.status(401).json({ message: 'Invalid email or password' });
@@ -91,6 +97,7 @@ const login = async (req, res) => {
       return res.status(401).json({ message: 'Invalid email or password' });
     }
 
+    // Only a successful comparison earns a new token.
     const token = createToken(user._id);
 
     res.status(200).json({
@@ -104,6 +111,7 @@ const login = async (req, res) => {
 };
 
 // GET /api/auth/me  (needs a token)
+// Fetch the account named by the verified token so React can restore the current user.
 const getMe = async (req, res) => {
   try {
     const user = await User.findById(req.user.id);

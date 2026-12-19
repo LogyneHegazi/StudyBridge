@@ -4,6 +4,7 @@ const TutoringListing = require('../models/TutoringListing');
 
 // Checks one text field from the form.
 // Returns an error message, or an empty text if the value is fine.
+// Check one profile field before allowing it into the database update.
 const checkText = (value, label, maxLength) => {
   if (typeof value !== 'string') {
     return `${label} must be text`;
@@ -16,6 +17,7 @@ const checkText = (value, label, maxLength) => {
 
 // GET /api/profiles/me  (needs a token)
 // The logged-in user's own profile, for the Profile page
+// Load private account details for the owner to edit.
 const getMyProfile = async (req, res) => {
   try {
     const user = await User.findById(req.user.id);
@@ -43,6 +45,7 @@ const getMyProfile = async (req, res) => {
 
 // PUT /api/profiles/me  (needs a token)
 // Saves the Profile page form
+// Validate the editable fields and use the login ID to choose which profile changes.
 const updateMyProfile = async (req, res) => {
   try {
     const { name, university, major, academicYear, academicBackground, subjects } = req.body || {};
@@ -70,11 +73,13 @@ const updateMyProfile = async (req, res) => {
       .map((subject) => subject.trim())
       .filter((subject) => subject !== '');
 
+    // Enforce the subject limit on the server even if a request bypasses the profile form.
     if (subjectList.length > 10) {
       return res.status(400).json({ message: 'You can add up to 10 subjects' });
     }
 
     // The id comes from the token, never from the form: you can only edit your own profile
+    // Update the signed-in user's editable fields and return the saved values to the form.
     const user = await User.findByIdAndUpdate(
       req.user.id,
       {
@@ -112,6 +117,7 @@ const updateMyProfile = async (req, res) => {
 
 // GET /api/profiles/:id  (needs a token)
 // A tutor's public profile and their active listings, for any logged-in student
+// Build a student-facing profile with teaching details and listings, keeping private fields out.
 const getTutorProfile = async (req, res) => {
   try {
     const id = req.params.id;
@@ -127,6 +133,7 @@ const getTutorProfile = async (req, res) => {
     }
 
     // The connection between a tutor and their listings: listing.tutor is the tutor's _id
+    // Show visitors the tutor's active offers, keeping inactive listings in the owner's dashboard.
     const listings = await TutoringListing.find({ tutor: id, isActive: true });
 
     // No email here: it is private

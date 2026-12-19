@@ -1,11 +1,13 @@
 import FormField from '../ui/FormField';
 import Icon from '../ui/Icon';
 
+// Render a pair of time inputs for each slot. The parent owns the array and handles all changes.
 export default function AvailabilityFields({ slots, onChange, onAdd, onRemove }) {
     return (
         <fieldset className="listing-fields">
             <legend>Availability</legend>
             <p>Choose when students can request a session.</p>
+            {/* Pass the row index back with each edit so typing in one slot leaves its neighbors alone. */}
             {slots.map((slot, index) => (
                 <fieldset key={slot._id ?? index} className="listing-slot">
                     <legend>Time slot {index + 1}</legend>

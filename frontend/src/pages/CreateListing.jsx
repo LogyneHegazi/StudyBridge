@@ -7,6 +7,7 @@ import Alert from '../components/ui/Alert';
 import PageHeader from '../components/ui/PageHeader';
 import './Listings.css';
 
+// Keep one draft for the tutor's listing details and all proposed lesson times.
 function CreateListing() {
 
     // Store the listing information
@@ -29,6 +30,7 @@ function CreateListing() {
     const [submitting, setSubmitting] = useState(false);
 
     // Handle normal input changes
+    // Use the input name to replace just the matching field in the draft.
     const handleChange = (e) => {
         const { name, value } = e.target;
 
@@ -39,6 +41,7 @@ function CreateListing() {
     };
 
     // Handle time slot changes
+    // Update one end of one time slot while preserving the other inputs.
     const handleSlotChange = (index, e) => {
         const { name, value } = e.target;
 
@@ -53,6 +56,7 @@ function CreateListing() {
     };
 
     // Add another time slot
+    // Append a blank time range so the tutor can offer another lesson.
     const addSlot = () => {
         setFormData({
             ...formData,
@@ -64,6 +68,7 @@ function CreateListing() {
     };
 
     // Remove a time slot
+    // Remove only the selected row and leave the other time ranges in the form.
     const removeSlot = (index) => {
         setFormData({
             ...formData,
@@ -74,6 +79,7 @@ function CreateListing() {
     };
 
     // Submit the listing to MongoDB
+    // Check the draft, send it to the listing service and clear the form only after success.
     const handleSubmit = async (e) => {
         e.preventDefault();
         if (submitting) return;
@@ -93,6 +99,7 @@ function CreateListing() {
             return;
         }
         // Validate time slots
+        // Check the time range of every row before submitting the complete listing.
         const invalidSlot = formData.availableSlots.some(slot =>
             !slot.startsAt ||
             !slot.endsAt ||

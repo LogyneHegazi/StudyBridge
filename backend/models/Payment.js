@@ -6,6 +6,7 @@ const mongoose = require('mongoose');
 const paymentSchema = new mongoose.Schema({
   // unique: a session can never get a second payment record
   sessionRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'SessionRequest', required: true, unique: true },
+  // Reference both users so payments can be found from either side of a tutoring session.
   student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   tutor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
 
@@ -19,6 +20,7 @@ const paymentSchema = new mongoose.Schema({
   currency: { type: String, required: true, lowercase: true },
   provider: { type: String, enum: ['stripe'], default: 'stripe' },
 
+  // Payment progress is separate from booking status. An accepted session can still be awaiting payment.
   status: {
     type: String,
     enum: ['Pending', 'Paid', 'RefundPending', 'Refunded', 'RefundFailed'],
@@ -43,6 +45,7 @@ const paymentSchema = new mongoose.Schema({
   lastError: { type: String, default: '' }
 }, { timestamps: true });
 
+// Index the provider's checkout reference for lookups when Stripe reports a result.
 paymentSchema.index({ checkoutSessionId: 1 }, { sparse: true });
 
 module.exports = mongoose.model('Payment', paymentSchema);

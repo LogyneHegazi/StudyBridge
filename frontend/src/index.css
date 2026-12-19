@@ -1,3 +1,4 @@
+/* Load design variables before the shared controls and page layout that depend on them. */
 @import './styles/tokens.css';
 @import './styles/ui.css';
 @import './styles/layout.css';
@@ -38,6 +39,7 @@ a { color: var(--color-primary); }
     outline-offset: var(--focus-offset);
 }
 
+/* Respect readers who prefer to avoid movement when the interface changes. */
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
         animation-duration: .01ms !important;

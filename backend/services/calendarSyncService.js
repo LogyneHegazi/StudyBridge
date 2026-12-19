@@ -4,6 +4,7 @@ const User = require('../models/User');
 const SessionRequest = require('../models/SessionRequest');
 const { getBookingInterval } = require('./bookingProtection');
 
+// These addresses identify Google services. The scopes specify which permissions the consent page requests.
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GOOGLE_USERINFO_URL = 'https://www.googleapis.com/oauth2/v2/userinfo';
@@ -13,6 +14,7 @@ const CALENDAR_SCOPE = [
     'https://www.googleapis.com/auth/userinfo.email'
 ].join(' ');
 
+// Read the Google application credentials and callback address on the server.
 function getGoogleOAuthConfig() {
     return {
         clientId: process.env.GOOGLE_CLIENT_ID || '',
@@ -21,16 +23,19 @@ function getGoogleOAuthConfig() {
     };
 }
 
+// Enable the optional connection only when all three Google settings are present.
 function isGoogleCalendarConfigured() {
     const { clientId, clientSecret, redirectUri } = getGoogleOAuthConfig();
     return Boolean(clientId && clientSecret && redirectUri);
 }
 
+// Derive a repeatable event ID from the booking and role so a retry targets the same calendar entry.
 function buildDeterministicEventId(requestId, role) {
     const suffix = role === 'tutor' ? 't' : 's';
     return `sb${String(requestId).toLowerCase()}${suffix}`;
 }
 
+// Sign a short-lived link between the consent request and the current StudyBridge account.
 function createCalendarOAuthState(userId) {
     return jwt.sign(
         { userId: String(userId), purpose: 'google-calendar-oauth' },
@@ -39,6 +44,7 @@ function createCalendarOAuthState(userId) {
     );
 }
 
+// Check the signature, purpose and user ID before associating Google's reply with an account.
 function verifyCalendarOAuthState(stateToken) {
     const decoded = jwt.verify(stateToken, process.env.JWT_SECRET);
     if (decoded?.purpose !== 'google-calendar-oauth' || !mongoose.isObjectIdOrHexString(decoded.userId)) {
@@ -47,12 +53,14 @@ function verifyCalendarOAuthState(stateToken) {
     return decoded.userId;
 }
 
+// Ask Google for calendar and email access, carrying the signed state through the redirect.
 function buildGoogleAuthUrl(userId) {
     if (!isGoogleCalendarConfigured()) {
         throw new Error('Google Calendar integration is not configured.');
     }
     const { clientId, redirectUri } = getGoogleOAuthConfig();
     const state = createCalendarOAuthState(userId);
+    // Request offline access so later bookings can sync after the browser closes.
     const params = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,
@@ -66,6 +74,7 @@ function buildGoogleAuthUrl(userId) {
     return `${GOOGLE_AUTH_URL}?${params.toString()}`;
 }
 
+// Trade Google's one-time code for credentials the backend can use on the user's behalf.
 async function exchangeCodeForTokens(code) {
     const { clientId, clientSecret, redirectUri } = getGoogleOAuthConfig();
     const response = await fetch(GOOGLE_TOKEN_URL, {
@@ -86,6 +95,7 @@ async function exchangeCodeForTokens(code) {
     return data;
 }
 
+// Identify the connected Google account for display in My Sessions.
 async function fetchGoogleUserEmail(accessToken) {
     const response = await fetch(GOOGLE_USERINFO_URL, {
         headers: { Authorization: `Bearer ${accessToken}` }
@@ -95,9 +105,11 @@ async function fetchGoogleUserEmail(accessToken) {
     return typeof data.email === 'string' ? data.email : '';
 }
 
+// Use the saved refresh token to renew access without asking the user to sign in again.
 async function refreshAccessToken(user) {
     const { clientId, clientSecret } = getGoogleOAuthConfig();
     const refreshToken = user.googleCalendar?.refreshToken;
+    // An expired token can only be renewed if Google previously supplied a refresh token.
     if (!refreshToken) {
         throw new Error('Missing Google Calendar refresh token. Reconnect your calendar.');
     }
@@ -114,6 +126,7 @@ async function refreshAccessToken(user) {
     const data = await response.json();
     if (!response.ok || !data.access_token) {
         if (data.error === 'invalid_grant') {
+            // Clear an invalid grant so the interface can ask the user to connect again.
             await User.findByIdAndUpdate(user._id, {
                 $set: {
                     'googleCalendar.connected': false,
@@ -126,6 +139,7 @@ async function refreshAccessToken(user) {
         throw new Error(data.error_description || data.error || 'Failed to refresh Google Calendar token.');
     }
 
+    // Save the new expiry in MongoDB and update the in-memory user for this request.
     const tokenExpiry = new Date(Date.now() + Math.max(60, Number(data.expires_in) || 3600) * 1000);
     await User.findByIdAndUpdate(user._id, {
         $set: {
@@ -138,6 +152,7 @@ async function refreshAccessToken(user) {
     return data.access_token;
 }
 
+// Renew the token a minute early so it is less likely to expire during the next request.
 async function getValidAccessToken(user) {
     const expiryMs = user.googleCalendar?.tokenExpiry ? new Date(user.googleCalendar.tokenExpiry).getTime() : 0;
     if (user.googleCalendar?.accessToken && expiryMs > Date.now() + 60_000) {
@@ -146,6 +161,7 @@ async function getValidAccessToken(user) {
     return refreshAccessToken(user);
 }
 
+// Send an authenticated request to the selected calendar and retry a rejected token once.
 async function callGoogleCalendarApi(user, path, options = {}, retried = false) {
     const token = await getValidAccessToken(user);
     const calendarId = encodeURIComponent(user.googleCalendar?.calendarId || 'primary');
@@ -159,6 +175,7 @@ async function callGoogleCalendarApi(user, path, options = {}, retried = false) 
         }
     });
 
+    // Retry an authentication failure once. The retry flag prevents an endless loop.
     if (response.status === 401 && !retried && user.googleCalendar?.refreshToken) {
         await refreshAccessToken(user);
         return callGoogleCalendarApi(user, path, options, true);
@@ -166,6 +183,7 @@ async function callGoogleCalendarApi(user, path, options = {}, retried = false) 
     return response;
 }
 
+// Translate the booking into Google event fields, naming the other participant for each role.
 function buildCalendarEventPayload(booking, interval, role) {
     const titleBase = booking.listing?.title?.trim() || 'Tutoring Session';
     const subject = booking.listing?.subject?.trim() || 'Tutoring';
@@ -189,6 +207,7 @@ function buildCalendarEventPayload(booking, interval, role) {
     };
 }
 
+// Update an existing event or create it if missing so a reschedule can reuse the same entry.
 async function upsertCalendarEvent(user, eventId, payload) {
     const patchRes = await callGoogleCalendarApi(user, `/events/${encodeURIComponent(eventId)}`, {
         method: 'PATCH',
@@ -216,6 +235,7 @@ async function upsertCalendarEvent(user, eventId, payload) {
     }
 
     if (createRes.status === 409) {
+        // If another request already created this event, retry the update using its stable ID.
         const retryPatch = await callGoogleCalendarApi(user, `/events/${encodeURIComponent(eventId)}`, {
             method: 'PATCH',
             body: JSON.stringify(payload)
@@ -230,6 +250,7 @@ async function upsertCalendarEvent(user, eventId, payload) {
     throw new Error(errBody?.error?.message || `Google Calendar insert failed (${createRes.status}).`);
 }
 
+// Treat an already removed event as success because the calendar is already in the desired state.
 async function deleteCalendarEvent(user, eventId) {
     const deleteRes = await callGoogleCalendarApi(user, `/events/${encodeURIComponent(eventId)}`, {
         method: 'DELETE'
@@ -241,11 +262,13 @@ async function deleteCalendarEvent(user, eventId) {
     throw new Error(errBody?.error?.message || `Google Calendar delete failed (${deleteRes.status}).`);
 }
 
+// Decide whether this participant needs an event created, updated, removed or left alone.
 async function syncParticipant(user, booking, role, existingEventId) {
     if (!user?.googleCalendar?.connected) {
         return { eventId: existingEventId || null, changed: false };
     }
 
+    // Reuse a saved ID when possible, including for events created before the current naming scheme.
     const deterministicId = existingEventId || buildDeterministicEventId(booking._id, role);
     const shouldRemove = booking.status === 'Cancelled' || booking.status === 'Rejected';
 
@@ -257,6 +280,7 @@ async function syncParticipant(user, booking, role, existingEventId) {
     }
 
     // Create on Accepted/Completed, or update existing event when Pending after reschedule.
+    // A brand-new pending request has no calendar event. A reschedule may already have one.
     if (booking.status === 'Pending' && !existingEventId) {
         return { eventId: null, changed: false };
     }
@@ -271,6 +295,7 @@ async function syncParticipant(user, booking, role, existingEventId) {
     return { eventId: savedId, changed: true };
 }
 
+// Synchronize the two calendars separately and record event IDs and failures on the booking.
 async function syncBookingCalendar(requestId, options = {}) {
     if (!isGoogleCalendarConfigured() && !options.force) {
         return { skipped: true, reason: 'not-configured' };
@@ -279,6 +304,7 @@ async function syncBookingCalendar(requestId, options = {}) {
         return { skipped: true, reason: 'invalid-id' };
     }
 
+    // Load the booking and participant references needed to build the two event descriptions.
     const booking = await SessionRequest.findById(requestId)
         .populate('student', 'name email googleCalendar')
         .populate({
@@ -303,6 +329,7 @@ async function syncBookingCalendar(requestId, options = {}) {
     let tutorEventId = currentSync.tutorEventId || null;
     const errors = [];
 
+    // Isolate the student's Google error so the tutor's calendar can still be processed.
     if (studentUser?.googleCalendar?.connected || studentEventId) {
         try {
             const res = await syncParticipant(studentUser, booking, 'student', studentEventId);
@@ -312,6 +339,7 @@ async function syncBookingCalendar(requestId, options = {}) {
         }
     }
 
+    // Repeat the work with the tutor's own credentials and event ID.
     if (tutorUser?.googleCalendar?.connected || tutorEventId) {
         try {
             const res = await syncParticipant(tutorUser, booking, 'tutor', tutorEventId);
@@ -321,6 +349,7 @@ async function syncBookingCalendar(requestId, options = {}) {
         }
     }
 
+    // Keep the last synchronization result on the booking for later retries and status displays.
     await SessionRequest.findByIdAndUpdate(booking._id, {
         $set: {
             'calendarSync.studentEventId': studentEventId,
@@ -340,12 +369,14 @@ async function syncBookingCalendar(requestId, options = {}) {
     };
 }
 
+// Find future accepted bookings in either role when a user first connects a calendar.
 async function syncUpcomingAcceptedForUser(userId) {
     if (!isGoogleCalendarConfigured()) return;
     const now = new Date();
     const tutorListings = await mongoose.model('TutoringListing').find({ tutor: userId }).select('_id').lean();
     const listingIds = tutorListings.map((l) => l._id);
 
+    // Include future lessons taught by this user as well as lessons the user requested.
     const bookings = await SessionRequest.find({
         status: 'Accepted',
         scheduledAt: { $gt: now },
@@ -355,6 +386,7 @@ async function syncUpcomingAcceptedForUser(userId) {
         ]
     }).select('_id').lean();
 
+    // Process each future booking separately so a single failed sync does not stop the rest.
     for (const booking of bookings) {
         await syncBookingCalendar(booking._id).catch(() => {});
     }

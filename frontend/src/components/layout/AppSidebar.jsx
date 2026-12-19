@@ -4,6 +4,7 @@ import { useActivity } from '../activityContext';
 import { useNotifications } from '../notificationContext';
 import { navigationGroups } from './navigation';
 
+// Build the signed-in links from shared navigation groups. The parent controls visibility and logout.
 export default function AppSidebar({ open, onNavigate, onLogout }) {
     const { unreadCount } = useNotifications();
     const { pendingRequests, unreadChats } = useActivity();
@@ -21,10 +22,12 @@ export default function AppSidebar({ open, onNavigate, onLogout }) {
             </Link>
 
             <nav aria-label="Application" className="sidebar-nav">
+                {/* Build one section per navigation group so the sidebar and home dashboard use the same destinations. */}
                 {navigationGroups.map(({ label, links }) => (
                     <div key={label} className="sidebar-group">
                         <p className="sidebar-group-label">{label}</p>
                         <ul aria-label={label}>
+                            {/* Match each destination to its activity count before rendering the link. */}
                             {links.map(({ to, label, icon }) => {
                                 const { count = 0, noun = '' } = badges[to] ?? {};
                                 return (

@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 
+// Each offer belongs to one User. Controllers compare that reference with the login ID before changing it.
 const tutoringListingSchema = new mongoose.Schema({
 
     tutor: {
@@ -8,6 +9,7 @@ const tutoringListingSchema = new mongoose.Schema({
         required: true
     },
 
+    // These fields supply the searchable title and subject and the explanation shown on the catalog card.
     title: {
         type: String,
         required: true
@@ -23,6 +25,7 @@ const tutoringListingSchema = new mongoose.Schema({
         required: true
     },
 
+    // Restrict teaching mode to the values used by the listing form.
     mode: {
         type: String,
         enum: ['Online', 'OnCampus'],
@@ -36,6 +39,7 @@ const tutoringListingSchema = new mongoose.Schema({
         default: 0
     },
 
+    // Mongoose gives each embedded time range its own ID. A booking stores that ID to identify the chosen slot.
     availableSlots: [{
         startsAt: {
             type: Date,
@@ -48,6 +52,7 @@ const tutoringListingSchema = new mongoose.Schema({
         }
     }],
 
+    // Hiding a listing keeps the document available to existing bookings.
     isActive: {
         type: Boolean,
         default: true

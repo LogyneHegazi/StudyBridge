@@ -1,5 +1,6 @@
 import { matchPath } from 'react-router-dom';
 
+// The sidebar and signed-in home page both read this list of link destinations and icons.
 export const navigationGroups = [
     {
         label: 'Learning',
@@ -38,6 +39,7 @@ const contextualRoutes = [
 
 const titles = [...navigationGroups.flatMap(({ links }) => links), ...contextualRoutes];
 
+// Match the current URL to the title shown in the application header.
 export function getPageTitle(pathname) {
     return titles.find(({ to }) => matchPath(to, pathname))?.label ?? 'Study Bridge';
 }

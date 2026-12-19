@@ -12,35 +12,44 @@ import './Chat.css';
 
 const API_URL = 'http://localhost:3000';
 
+// Handle both a plain sender ID and a populated user object from MongoDB.
 function senderId(message) {
     return typeof message.sender === 'object' ? message.sender?._id : message.sender;
 }
 
+// Use the booking ID and token to open a chat. The current user and navigation context label the conversation.
 function ConversationChat({ sessionRequestId, token, currentUser, context }) {
+    // Keep the room, stored messages and unsent draft separate so an incoming message preserves typing.
     const [conversation, setConversation] = useState(null);
     const [messages, setMessages] = useState([]);
     const [content, setContent] = useState('');
+    // Distinguish an initial history failure from a live connection or send problem.
     const [loading, setLoading] = useState(true);
     const [sending, setSending] = useState(false);
     const [error, setError] = useState('');
     const [historyError, setHistoryError] = useState('');
     const [connection, setConnection] = useState('Connecting');
 
+    // Refs retain the live connection and outstanding attempt without making every socket change redraw the page.
     const socketRef = useRef(null);
     const pendingSend = useRef(null);
+    // Keep the panel and transcript elements available for resizing and scroll control.
     const chatRef = useRef(null);
     const transcriptRef = useRef(null);
     const followMessages = useRef(true);
     const userId = currentUser?._id ?? currentUser?.id;
     const { refreshActivity } = useActivity();
 
+    // Start a fresh connection when the booking or login changes and discard work from the previous chat.
     useEffect(() => {
         const controller = new AbortController();
         let socket;
 
+        // Open the authorized conversation, load its history and connect for live updates.
         async function loadChat() {
             try {
                 const options = { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal };
+                // The URL gives a booking ID. The first request resolves it to the private conversation ID.
                 const conversationResponse = await fetch(`${API_URL}/api/messages/request/${sessionRequestId}`, options);
                 const conversationData = await conversationResponse.json();
                 if (!conversationResponse.ok) throw new Error(conversationData.message || 'Could not load conversation.');
@@ -48,6 +57,7 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
 
                 const current = conversationData.conversation;
                 setConversation(current);
+                // Read stored messages over HTTP before subscribing to new messages over the socket.
                 const historyResponse = await fetch(`${API_URL}/api/messages/conversations/${current._id}`, options);
                 const history = await historyResponse.json();
                 if (!historyResponse.ok) throw new Error(history.message || 'Could not load messages.');
@@ -57,8 +67,10 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
                 socket = io(API_URL, { auth: { token } });
                 socketRef.current = socket;
 
+                // A connection can reopen after a network interruption, so join the room on every connection.
                 socket.on('connect', () => {
                     setConnection('Connecting');
+                    // Wait for the server to check membership before enabling the send button.
                     socket.emit('conversation:join', current._id, result => {
                         if (controller.signal.aborted || !socket.connected) return;
                         if (!result?.success) {
@@ -72,6 +84,7 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
                     });
                 });
 
+                // Release an unfinished send and warn the user if the connection drops before confirmation.
                 socket.on('disconnect', () => {
                     if (controller.signal.aborted) return;
                     setConnection('Disconnected');
@@ -82,18 +95,21 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
                     }
                 });
 
+                // Report a failed handshake separately from errors while loading older messages.
                 socket.on('connect_error', () => {
                     if (controller.signal.aborted) return;
                     setConnection('Disconnected');
                     setError('Could not connect to chat. Please check your login.');
                 });
 
+                // A live event can arrive for either participant, including the sender.
                 socket.on('message:new', newMessage => {
                     if (controller.signal.aborted) return;
                     // The chat is open, so a message from the other person is seen straight away.
                     if (String(senderId(newMessage)) !== String(userId)) {
                         socket.emit('conversation:read', current._id, () => refreshActivity());
                     }
+                    // Compare IDs to avoid rendering the same stored message twice.
                     setMessages(previous => previous.some(message => message._id === newMessage._id)
                         ? previous : [...previous, newMessage]);
                 });
@@ -105,6 +121,7 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
         }
 
         loadChat();
+        // Cancel pending HTTP work and leave the socket when this chat is replaced or closed.
         return () => {
             controller.abort();
             pendingSend.current = null;
@@ -113,16 +130,19 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
         };
     }, [sessionRequestId, token, userId, refreshActivity]);
 
+    // Scroll to the latest message only if the reader is following the conversation.
     useEffect(() => {
         const transcript = transcriptRef.current;
         if (transcript && followMessages.current) transcript.scrollTop = transcript.scrollHeight;
     }, [messages, loading]);
 
+    // Adapt the panel to viewport changes such as the mobile keyboard appearing.
     useEffect(() => {
         const viewport = window.visualViewport;
         const panel = chatRef.current;
         if (!viewport || !panel) return;
 
+        // Fit the chat transcript into the remaining screen space when the viewport changes.
         function resizePanel() {
             panel.style.setProperty('--chat-viewport-height', `${viewport.height}px`);
             const transcript = transcriptRef.current;
@@ -134,6 +154,7 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
         return () => viewport.removeEventListener('resize', resizePanel);
     }, [loading, historyError]);
 
+    // Submit the draft through the socket and wait for the server to acknowledge the attempt.
     function sendMessage(event) {
         event.preventDefault();
         const message = content.trim();
@@ -144,6 +165,7 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
         pendingSend.current = attempt;
         setSending(true);
         setError('');
+        // Only the matching acknowledgement may finish this send attempt.
         socket.emit('message:send', { conversationId: conversation._id, content: message }, result => {
             if (pendingSend.current !== attempt) return;
             pendingSend.current = null;
@@ -194,14 +216,17 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
                     </div>
                 </header>
 
+                {/* Stay near the newest message unless the reader has scrolled up to review earlier messages. */}
                 <div className="chat-messages" ref={transcriptRef} role="log" aria-label="Messages" tabIndex={0}
                     onScroll={event => {
                         const transcript = event.currentTarget;
                         followMessages.current = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 40;
                     }}>
+                    {/* Offer a prompt for a new chat or render the saved conversation in order. */}
                     {messages.length === 0 ? (
                         <PageState title="No messages yet" description="Send a message to start the conversation." />
                     ) : messages.map(message => {
+                        // Compare sender IDs to decide which side of the conversation this message belongs on.
                         const sender = senderId(message);
                         const isMine = sender != null && String(sender) === String(userId);
                         const date = new Date(message.createdAt);
@@ -222,6 +247,7 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
 
                 <div className="chat-composer">
                     {error && <Alert tone="error">{error}</Alert>}
+                    {/* Keep the draft in React while the socket confirms delivery. */}
                     <form className="chat-input-area" onSubmit={sendMessage}>
                         <div className="ui-field">
                             <label htmlFor="chat-message">Message</label>
@@ -238,6 +264,7 @@ function ConversationChat({ sessionRequestId, token, currentUser, context }) {
     );
 }
 
+// Read the booking from the URL and pass the signed-in user's details to the conversation view.
 export default function Chat() {
     const { sessionRequestId } = useParams();
     const { state } = useLocation();

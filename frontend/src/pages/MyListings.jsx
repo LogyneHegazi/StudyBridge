@@ -18,19 +18,23 @@ import StatusBadge from '../components/ui/StatusBadge';
 import PriceTag from '../components/payments/PriceTag';
 import './Listings.css';
 
+// Convert a stored timestamp into the local format expected by a date and time input.
 function formatDateTime(date) {
     const value = new Date(date);
     const offset = value.getTimezoneOffset();
     return new Date(value.getTime() - offset * 60000).toISOString().slice(0, 16);
 }
 
+// Show all listings owned by the tutor and manage a separate editing draft.
 export default function MyListings() {
+    // Keep the last saved cards while loading or editing. A separate draft lets Cancel discard changes.
     const [listings, setListings] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [notice, setNotice] = useState(null);
     const [editForm, setEditForm] = useState(null);
 
+    // Fetch the owner's full list on mount, including inactive listings the catalog hides.
     useEffect(() => {
         getMyListings()
             .then(data => setListings(data.listings))
@@ -38,10 +42,12 @@ export default function MyListings() {
             .finally(() => setLoading(false));
     }, []);
 
+    // Copy a listing into form values while retaining slot IDs that existing bookings depend on.
     function handleEdit(listing) {
         setNotice(null);
         setEditForm({
             ...listing,
+            // Copy each slot before formatting its dates so its existing ID survives the edit.
             availableSlots: listing.availableSlots.map(slot => ({
                 ...slot,
                 startsAt: formatDateTime(slot.startsAt),
@@ -50,13 +56,16 @@ export default function MyListings() {
         });
     }
 
+    // Update the selected field on the draft without changing the displayed saved listing.
     function changeField(event) {
         const { name, value } = event.target;
         setEditForm(previous => ({ ...previous, [name]: value }));
     }
 
+    // Change the requested time field while preserving the slot's database identity.
     function changeSlot(index, event) {
         const { name, value } = event.target;
+        // Build the new slot array from the latest draft so unrelated input stays unchanged.
         setEditForm(previous => ({
             ...previous,
             availableSlots: previous.availableSlots.map((slot, position) =>
@@ -64,6 +73,7 @@ export default function MyListings() {
         }));
     }
 
+    // Append a blank time range so the tutor can offer another lesson.
     function addSlot() {
         setEditForm(previous => ({
             ...previous,
@@ -71,6 +81,7 @@ export default function MyListings() {
         }));
     }
 
+    // Remove only the selected row and leave the other time ranges in the form.
     function removeSlot(index) {
         setEditForm(previous => ({
             ...previous,
@@ -78,15 +89,18 @@ export default function MyListings() {
         }));
     }
 
+    // Discard the draft and return to the last saved listing.
     function cancelEdit() {
         setEditForm(null);
         setNotice(null);
     }
 
+    // Substitute the server's saved version for the matching card using its ID.
     function replaceListing(id, nextListing) {
         setListings(previous => previous.map(listing => listing._id === id ? nextListing : listing));
     }
 
+    // Submit the edit and keep the form available if the server refuses a change to a booked slot.
     async function saveChanges(event) {
         event.preventDefault();
         const { _id, title, subject, description, mode, price, availableSlots } = editForm;
@@ -122,6 +136,7 @@ export default function MyListings() {
         }
     }
 
+    // Choose deactivate or reactivate from the saved flag and use the returned listing to redraw the card.
     async function changeStatus(listing) {
         try {
             const data = listing.isActive
@@ -137,6 +152,7 @@ export default function MyListings() {
         }
     }
 
+    // Ask for confirmation before deletion and remove the card only after the server accepts it.
     async function removeListing(id) {
         if (!window.confirm('Are you sure you want to delete this listing?')) return;
         try {
@@ -167,6 +183,7 @@ export default function MyListings() {
                     {!listings.length && <PageState title="You haven’t created any listings yet"
                         description="Create a listing to share a subject and set your availability." />}
                     <div className="market-grid">
+                        {/* Compare each saved ID with the draft to decide which card needs the edit form. */}
                         {listings.map(listing => {
                             const editing = editForm?._id === listing._id;
                             const slots = listing.availableSlots;
@@ -203,8 +220,10 @@ export default function MyListings() {
                                             <p className="listing-description">{listing.description}</p>
                                             <section className="listing-slots">
                                                 <h3>Availability</h3>
+                                                {/* Show the saved schedule separately from the editable time inputs. */}
                                                 {slots.length ? (
                                                     <ul>
+                                                        {/* Show each saved range with a stable ID when one is available. */}
                                                         {slots.map((slot, index) => (
                                                             <li key={slot._id ?? index}>
                                                                 <Icon name="calendar" />

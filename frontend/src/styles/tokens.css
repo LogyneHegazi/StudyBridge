@@ -1,3 +1,4 @@
+/* Store colors, spacing and sizes as CSS variables so different pages can use the same values. */
 :root {
     color-scheme: light;
     --color-primary: #5145A5;
@@ -52,6 +53,7 @@
 }
 
 /* CSS media queries cannot read custom properties. Set the layout tokens here. */
+/* Apply these overrides only when the viewport is 56rem wide or narrower. */
 @media (max-width: 56rem) {
     :root {
         --sidebar-width: 0rem;

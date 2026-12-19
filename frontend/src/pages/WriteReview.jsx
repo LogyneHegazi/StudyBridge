@@ -6,21 +6,25 @@ import PageHeader from '../components/ui/PageHeader';
 import { authHeader } from '../services/auth';
 import './Reviews.css';
 
+// Connect the shared review form to the completed session identified in the URL.
 export default function WriteReview() {
     // The tutor is worked out by the server from the booking, so only the session id is sent
     const { sessionId } = useParams();
     const { state } = useLocation();
+    // Keep submission errors beside the form and disable repeat clicks while waiting.
     const [error, setError] = useState('');
     const [pending, setPending] = useState(false);
     const submitting = useRef(false);
     const navigate = useNavigate();
 
+    // Send the stars, comment and session ID. The backend determines the tutor and author.
     async function handleSubmit(rating, comment) {
         if (submitting.current) return;
         submitting.current = true;
         setPending(true);
         setError('');
         try {
+            // The booking ID links this feedback to a completed session. The server checks authorship.
             const response = await fetch('http://localhost:3000/api/reviews', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...authHeader() },

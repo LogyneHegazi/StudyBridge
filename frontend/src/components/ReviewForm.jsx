@@ -4,14 +4,17 @@ import '../pages/Reviews.css';
 
 const labels = ['Poor', 'Fair', 'Okay', 'Good', 'Excellent'];
 
+// Start with the supplied stars and comment for editing, or defaults for a new review.
 export default function ReviewForm({
     initialRating = 5, initialComment = '', buttonText, pending = false, onSubmit, onCancel,
 }) {
     const id = useId();
+    // Keep the selected stars and typed comment in React until the parent accepts the form.
     const [rating, setRating] = useState(initialRating);
     const [comment, setComment] = useState(initialComment);
     const [formError, setFormError] = useState('');
 
+    // Validate the draft before handing it to the parent, which decides whether to create or update.
     function handleSubmit(event) {
         event.preventDefault();
         if (pending) return;
@@ -33,6 +36,7 @@ export default function ReviewForm({
             <fieldset className="review-rating" disabled={pending}>
                 <legend>Rating</legend>
                 <div className="review-stars">
+                    {/* Generate the star choices from one set of radio inputs so only one rating can be selected. */}
                     {labels.map((label, index) => {
                         const value = index + 1;
                         return (

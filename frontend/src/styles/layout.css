@@ -1,3 +1,4 @@
+/* Position the shared navigation around the current page and reserve space for its content. */
 .public-shell, .app-shell { min-block-size: 100svh; }
 .app-shell {
     display: grid;
@@ -14,6 +15,7 @@
     overflow-wrap: anywhere;
     scroll-margin-block-start: calc(var(--topbar-height) + var(--space-3));
 }
+/* Let keyboard users bypass repeated navigation and reach the main page content. */
 .skip-link {
     position: fixed;
     z-index: 5;
@@ -76,6 +78,7 @@
 .public-nav-link[aria-current="page"] { background: var(--color-primary-soft); color: var(--color-primary); }
 .public-nav .ui-button[aria-current="page"] { background: var(--color-dark-purple); text-decoration: underline; }
 
+/* The signed-in navigation occupies its own region beside the main content. */
 .app-sidebar {
     grid-area: sidebar;
     position: sticky;
@@ -115,6 +118,7 @@
     text-decoration: none;
     cursor: pointer;
 }
+/* Show activity totals alongside the destination they belong to. */
 .sidebar-count {
     margin-inline-start: auto;
     min-inline-size: 1.25rem;
@@ -138,6 +142,7 @@
     font-weight: var(--weight-bold);
 }
 
+/* Group the current page name with account and notification controls. */
 .app-topbar {
     grid-area: topbar;
     position: sticky;
@@ -212,6 +217,7 @@
 .app-shell[data-sidebar="collapsed"] { grid-template-columns: 0 minmax(0, 1fr); }
 .app-shell[data-sidebar="collapsed"] .app-sidebar { display: none; }
 
+/* Apply these overrides only when the viewport is 56rem wide or narrower. */
 @media (max-width: 56rem) {
     .app-shell { grid-template: "topbar" auto "sidebar" auto "content" 1fr / minmax(0, 1fr); }
     .app-sidebar { display: none; position: static; block-size: auto; border-inline-end: 0; border-block-end: 1px solid var(--color-border); }
@@ -228,6 +234,7 @@
     .shell-content { padding-block-start: var(--space-4); }
 }
 
+/* Apply these overrides only when the viewport is 30rem wide or narrower. */
 @media (max-width: 30rem) {
     .public-header-inner, .public-nav { column-gap: var(--space-1); }
 }

@@ -1,6 +1,7 @@
 import { NavLink, Link } from 'react-router-dom';
 import Icon from './ui/Icon';
 
+// Give visitors public navigation links before they have a signed-in sidebar.
 export default function Header() {
     return (
         <header className="public-header">

@@ -11,8 +11,10 @@ import './Reviews.css';
 const API = 'http://localhost:3000/api/reviews';
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
+// Load the student's own reviews and let one card switch into edit mode.
 export default function MyReviews() {
     const { state } = useLocation();
+    // Store the saved reviews, which one is being edited and whether a write is in progress.
     const [reviews, setReviews] = useState([]);
     const [loaded, setLoaded] = useState(false);
     const [editingId, setEditingId] = useState(null);
@@ -21,6 +23,7 @@ export default function MyReviews() {
     const [success, setSuccess] = useState(state?.reviewSubmitted ? 'Your review was submitted.' : '');
     const pending = useRef(false);
 
+    // Retrieve the saved reviews again so the page reflects edits and deletions.
     const loadReviews = useCallback(async signal => {
         try {
             const response = await fetch(`${API}/mine`, { headers: authHeader(), signal });
@@ -35,23 +38,28 @@ export default function MyReviews() {
         }
     }, []);
 
+    // Cancel the initial review request when leaving this page.
     useEffect(() => {
         const controller = new AbortController();
         const initial = window.setTimeout(() => loadReviews(controller.signal), 0);
+        // Abort work for this page so a late response does not replace a newer list.
         return () => {
             window.clearTimeout(initial);
             controller.abort();
         };
     }, [loadReviews]);
 
+    // Share request and feedback logic between editing a review and deleting it.
     async function changeReview(id, method, body) {
         if (pending.current) return;
+        // Ask for confirmation before issuing a permanent delete.
         if (method === 'DELETE' && !window.confirm('Delete this review?')) return;
         pending.current = true;
         setOperation(method);
         setError('');
         setSuccess('');
         try {
+            // PUT sends changed fields while DELETE only needs the review ID.
             const response = await fetch(`${API}/${id}`, {
                 method,
                 headers: { ...authHeader(), ...(body && { 'Content-Type': 'application/json' }) },
@@ -61,6 +69,7 @@ export default function MyReviews() {
             if (!response.ok) throw new Error(data.message || 'Could not update the review.');
             if (method === 'PUT') setEditingId(null);
             setSuccess(method === 'PUT' ? 'Your review was updated.' : 'Your review was deleted.');
+            // Reload after the write so the saved text or removal is visible without refreshing the browser.
             await loadReviews();
         } catch (error) {
             setError(error.message || 'Could not reach the server.');
@@ -84,6 +93,7 @@ export default function MyReviews() {
                     <p className="reviews-count">{reviews.length} {reviews.length === 1 ? 'review' : 'reviews'}</p>
                     {reviews.length === 0 && <PageState title="You haven’t written any reviews yet" />}
                     <div className="review-grid">
+                        {/* Use the database ID to keep the editing controls attached to the correct review. */}
                         {reviews.map(review => {
                             const date = Date.parse(review.createdAt);
                             return (
@@ -92,6 +102,7 @@ export default function MyReviews() {
                                         <h2>{review.tutor?.name || 'Tutor unavailable'}</h2>
                                         {Number.isFinite(date) && <time dateTime={review.createdAt}>{dateFormat.format(date)}</time>}
                                     </header>
+                                    {/* Swap the saved review for a form initialized with its current values. */}
                                     {editingId === review._id ? (
                                         <ReviewForm initialRating={review.rating} initialComment={review.comment}
                                             buttonText="Save Changes" pending={operation === 'PUT'}

@@ -11,6 +11,7 @@ const paymentLabels = {
 };
 
 // Price and payment state of one booking on My Sessions
+// Combine the booking and payment states to decide what to display and when to offer the onPay action.
 export default function PaymentBox({ session, payment, paymentsEnabled, isUpcoming, busy, onPay }) {
     if (!(session.price > 0)) {
         return (
@@ -20,6 +21,7 @@ export default function PaymentBox({ session, payment, paymentsEnabled, isUpcomi
         );
     }
 
+    // Combine payment and booking status because an accepted session can still be unpaid.
     const status = payment?.status;
     const settled = status && status !== 'Pending';
     const canPay = !settled && session.status === 'Accepted' && isUpcoming;
@@ -31,6 +33,7 @@ export default function PaymentBox({ session, payment, paymentsEnabled, isUpcomi
                 <PriceTag price={session.price} />
             </div>
 
+            {/* A settled payment has a recorded outcome, so show its details instead of offering another checkout. */}
             {settled && (
                 <div className="payment-box-row">
                     <span>Payment</span>
@@ -54,6 +57,7 @@ export default function PaymentBox({ session, payment, paymentsEnabled, isUpcomi
             {!settled && session.status === 'Accepted' && !isUpcoming && (
                 <p className="payment-note">This session was not paid before it started.</p>
             )}
+            {/* Only eligible sessions reach this button. The parent performs checkout and supplies the busy flag. */}
             {canPay && (
                 paymentsEnabled ? (
                     <button type="button" className="ui-button" disabled={busy} onClick={onPay}>

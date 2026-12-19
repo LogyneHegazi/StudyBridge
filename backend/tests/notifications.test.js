@@ -1,3 +1,4 @@
+// Exercise inbox queries and booking alerts with controlled users, event keys and transaction state.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const mongoose = require('mongoose');
@@ -10,14 +11,17 @@ const { notifyBookingEvent } = require('../services/notificationService');
 const { listNotifications, unreadCount, markRead, markAllRead } = require('../controllers/notificationController');
 const notificationRoutes = require('../routes/notificationRoutes');
 
+// Supply a sample ID for the record or lookup used by this test.
 const id = () => new mongoose.Types.ObjectId();
 const tutor = id();
 const student = id();
 const bookingId = id();
 const notificationId = id();
+// Simulate whether the notification service has an active transaction.
 const session = { inTransaction: () => true };
 const scheduledAt = new Date('2027-01-01T12:00:00Z');
 
+// Collect the controller's response so assertions can inspect it without a web server.
 function response() {
     return {
         status(code) { this.code = code; return this; },
@@ -25,10 +29,12 @@ function response() {
     };
 }
 
+// Imitate the Mongoose query methods the controller calls before reading its result.
 function query(result) {
     return {
         select() { return this; },
         sort() { return this; },
+        // Let the controller apply its page size while keeping this simulated query chainable.
         limit() { return this; },
         session() { return this; },
         populate() { return this; },
@@ -36,6 +42,7 @@ function query(result) {
     };
 }
 
+// Replace database reads and writes so the test can inspect the notification logic.
 function mockService(t, status) {
     const booking = { _id: bookingId, student, listing: { tutor, title: 'Algebra' }, status, scheduledAt, __v: 2 };
     const read = t.mock.method(SessionRequest, 'findById', () => query(booking));
@@ -43,6 +50,7 @@ function mockService(t, status) {
         async session(value) { assert.equal(value, session); return { _id: student }; }
     }));
     const writes = new Map();
+    // Capture the filter and update that would be written in the transaction.
     const save = t.mock.method(Notification, 'updateOne', async (filter, update, options) => {
         assert.equal(options.session, session);
         assert.equal(options.upsert, true);
@@ -51,8 +59,10 @@ function mockService(t, status) {
     return { booking, exists, read, save, writes };
 }
 
+// Exercise Mongoose validation before any notification reaches a database.
 test('notification schema validates references, event type and revision and declares unique and recipient indexes', async () => {
     const invalid = new Notification({ type: 'UNKNOWN', requestVersion: 0.5 });
+    // Inspect field-level validation errors rather than depending on a single error message.
     await assert.rejects(invalid.validate(), error => {
         assert.deepEqual(Object.keys(error.errors).sort(),
             ['eventKey', 'message', 'recipient', 'requestVersion', 'sessionRequest', 'title', 'type']);
@@ -80,6 +90,7 @@ for (const [type, status, recipient] of [
     [eventTypes.CANCELLED, 'Cancelled', tutor],
     [eventTypes.REMINDER, 'Accepted', student]
 ]) {
+    // Check each event against the booking participants so a caller cannot choose an unrelated recipient.
     test(`${type} reads the booking and derives its recipient from stored relationships`, async t => {
         const { read, save, exists, writes } = mockService(t, status);
         await notifyBookingEvent({ requestId: bookingId, type, audience: 'student', reminderKey: '24h' }, session);
@@ -95,6 +106,7 @@ for (const [type, status, recipient] of [
     });
 }
 
+// Compare keys for a retry and a later revision to tell duplicate delivery from a new event.
 test('retry uses the same event key, while a new reschedule revision uses a distinct key', async t => {
     const { booking, writes, save } = mockService(t, 'Pending');
     const event = { requestId: bookingId, type: eventTypes.RESCHEDULED };
@@ -107,6 +119,7 @@ test('retry uses the same event key, while a new reschedule revision uses a dist
     assert.equal(writes.size, 2);
 });
 
+// A rejection can still inform the student when the old date is unusable.
 test('historical rejections without a valid start keep their recipient and stable event key', async t => {
     const { booking, writes } = mockService(t, 'Rejected');
     const event = { requestId: bookingId, type: eventTypes.REJECTED };
@@ -120,6 +133,7 @@ test('historical rejections without a valid start keep their recipient and stabl
     assert.equal(notification.message, 'Your tutor rejected: Algebra. The scheduled time is unavailable.');
 });
 
+// Exercise events that need a reliable schedule before notifying either participant.
 test('acceptance, completion and reminders still require a valid saved start', async t => {
     const { booking, writes } = mockService(t, 'Accepted');
     booking.scheduledAt = new Date(NaN);
@@ -135,6 +149,7 @@ test('acceptance, completion and reminders still require a valid saved start', a
     assert.equal(writes.size, 0);
 });
 
+// Vary the recipient and reminder window to ensure legitimate alerts have distinct keys.
 test('reminders distinguish recipient, lead time and scheduled occurrence', async t => {
     const { booking, writes } = mockService(t, 'Accepted');
     const event = { requestId: bookingId, type: eventTypes.REMINDER, reminderKey: '24h', audience: 'student' };
@@ -146,6 +161,7 @@ test('reminders distinguish recipient, lead time and scheduled occurrence', asyn
     assert.equal(writes.size, 4);
 });
 
+// Reject incomplete event information before a notification can be written.
 test('invalid, missing or unauthorized notification relationships produce no notification writes', async t => {
     const { booking, writes, exists } = mockService(t, 'Pending');
     const event = { requestId: bookingId, type: eventTypes.REQUESTED };
@@ -160,6 +176,7 @@ test('invalid, missing or unauthorized notification relationships produce no not
     assert.equal(writes.size, 0);
 });
 
+// Simulate an extra result to test pagination without exposing another user's inbox.
 test('list uses recipient scope, stable newest-first sort, bounded lookahead and cursor', async t => {
     const anchor = { _id: notificationId, createdAt: scheduledAt };
     const first = { _id: id() };
@@ -183,6 +200,7 @@ test('list uses recipient scope, stable newest-first sort, bounded lookahead and
     assert.equal(select.mock.calls[0].arguments[0], '-eventKey -recipient');
 });
 
+// Confirm bad query parameters are rejected before any database read.
 test('invalid list limits and IDs produce 400 and an inaccessible cursor produces 404', async t => {
     t.mock.method(Notification, 'findOne', () => query(null));
     for (const queryParams of [{ limit: '51' }, { limit: ['2'] }, { before: 'bad' }]) {
@@ -195,6 +213,7 @@ test('invalid list limits and IDs produce 400 and an inaccessible cursor produce
     assert.equal(res.code, 404);
 });
 
+// Compare both operations against the same current-user and unread conditions.
 test('unread count and bulk mark use recipient scope and only unread records', async t => {
     const count = t.mock.method(Notification, 'countDocuments', async () => 3);
     const update = t.mock.method(Notification, 'updateMany', async () => ({ modifiedCount: 3 }));
@@ -210,10 +229,12 @@ test('unread count and bulk mark use recipient scope and only unread records', a
     assert.ok(change.$set.readAt instanceof Date);
 });
 
+// Call the read action twice so the original timestamp must survive the second call.
 test('individual mark-read is idempotent, preserves creation time and hides other recipients', async t => {
     const notification = { _id: notificationId, readAt: scheduledAt };
     let owned = true;
     let unread = true;
+    // Capture the attempted update to distinguish an unread record from an already-read one.
     const update = t.mock.method(Notification, 'findOneAndUpdate', () => {
         const result = owned && unread ? notification : null;
         unread = false;
@@ -237,6 +258,7 @@ test('individual mark-read is idempotent, preserves creation time and hides othe
     assert.equal(res.code, 400);
 });
 
+// Simulate a failing query and inspect what information reaches the client.
 test('notification database errors are returned without internal details', async t => {
     t.mock.method(Notification, 'countDocuments', async () => { throw new Error('private detail'); });
     const res = response();
@@ -245,9 +267,11 @@ test('notification database errors are returned without internal details', async
     assert.deepEqual(res.body, { message: 'Failed to count unread notifications.' });
 });
 
+// Exercise the router with invalid credentials rather than calling its controller directly.
 test('notification routes reject missing, invalid and invalid-identity JWTs before accessing the database', async t => {
     const previousSecret = process.env.JWT_SECRET;
     process.env.JWT_SECRET = randomBytes(32).toString('hex');
+    // Restore the original authentication settings when this test ends.
     t.after(() => {
         if (previousSecret === undefined) delete process.env.JWT_SECRET;
         else process.env.JWT_SECRET = previousSecret;
@@ -255,6 +279,7 @@ test('notification routes reject missing, invalid and invalid-identity JWTs befo
     const count = t.mock.method(Notification, 'countDocuments', async () => 0);
     const invalidIdentity = jwt.sign({ id: 'invalid' }, process.env.JWT_SECRET);
     for (const authorization of [undefined, 'Bearer invalid', `Bearer ${invalidIdentity}`]) {
+        // Wait for the router to finish its response before asserting the status.
         const result = await new Promise((resolve, reject) => {
             const req = { url: '/unread-count', method: 'GET', headers: { authorization } };
             const res = response();

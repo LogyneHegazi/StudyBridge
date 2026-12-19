@@ -1,3 +1,4 @@
+/* Arrange each conversation preview with its participant, latest message and unread indicator. */
 .messages-page { display: grid; gap: var(--space-4); }
 .messages-filter { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--font-small); cursor: pointer; }
 .messages-list { display: grid; gap: var(--space-3); padding: 0; margin: 0; list-style: none; }

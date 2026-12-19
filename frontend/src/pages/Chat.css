@@ -1,3 +1,4 @@
+/* Keep the transcript scrollable so the user can reach the message input in a long chat. */
 .chat-page { max-inline-size: 61rem; margin-inline: auto; }
 .chat-container {
     display: grid;
@@ -20,6 +21,7 @@
 .chat-identity h1 { margin: 0; font-size: clamp(1.125rem, 3vw, 1.375rem); }
 .chat-identity p { margin: var(--space-1) 0 0; color: var(--color-muted); font-size: var(--font-small); }
 .chat-back { font-size: var(--font-small); padding-inline: var(--space-2); }
+/* Use the connection state from Socket.IO to distinguish a live chat from a disconnected one. */
 .chat-status {
     display: inline-flex;
     padding: var(--space-1) var(--space-2);
@@ -32,6 +34,7 @@
 .chat-status--connected { color: var(--color-success); background: var(--color-success-soft); }
 .chat-status--disconnected { color: var(--color-warning); background: var(--color-warning-soft); }
 
+/* This is the scrollable element tracked by transcriptRef when a new message arrives. */
 .chat-messages {
     display: flex;
     flex-direction: column;
@@ -44,6 +47,7 @@
 }
 .chat-messages:focus-visible { outline-offset: -2px; }
 .chat-messages > .ui-page-state { margin: auto; max-inline-size: 100%; }
+/* Use a common bubble shape and vary its placement according to the sender. */
 .chat-message {
     max-inline-size: min(78%, 34rem);
     padding: var(--space-3) var(--space-4);
@@ -58,10 +62,12 @@
 .chat-message time { display: block; text-align: end; font-size: .75rem; }
 .other-message time { color: var(--color-muted); }
 
+/* Keep the input and Send action together below the conversation history. */
 .chat-composer { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-block-start: 1px solid var(--color-border); }
 .chat-input-area { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: end; }
 .chat-input-area label { font-size: var(--font-small); }
 .chat-input-area button { padding-inline: var(--space-3); }
+/* Apply these overrides only when the viewport is 42rem wide or narrower. */
 @media (max-width: 42rem) {
     .chat-container { block-size: calc(var(--chat-viewport-height, 100dvh) - var(--topbar-height) - 1.75rem); }
     .chat-messages, .chat-header, .chat-composer { padding-inline: var(--space-3); }

@@ -3,20 +3,24 @@ const TutorBookingGuard = require('../models/TutorBookingGuard');
 const TutoringListing = require('../models/TutoringListing');
 const SessionRequest = require('../models/SessionRequest');
 
+// Pending requests reserve their exact slot. The second list controls conflicts across other listings.
 const reservingStatuses = ['Pending', 'Accepted', 'Completed'];
 const overlapStatuses = ['Accepted', 'Completed'];
 
 class BookingError extends Error {
+    // Attach an HTTP status to the error so the controller can distinguish a rejected action from a server failure.
     constructor(status, message) {
         super(message);
         this.status = status;
     }
 }
 
+// Make competing booking operations write to one tutor record even when their listings differ.
 async function withTutorBookingTransaction(tutorId, operation) {
     try {
         // Initialize outside the transaction so first use cannot race two transactional upserts.
         try {
+            // Create one shared guard per tutor. Two first-time requests may both try to create it.
             await TutorBookingGuard.updateOne(
                 { _id: tutorId },
                 { $setOnInsert: { revision: 0 } },
@@ -29,6 +33,7 @@ async function withTutorBookingTransaction(tutorId, operation) {
             }
         }
 
+        // Inside the transaction, updating the same guard makes simultaneous decisions contend for a common record.
         return await withBookingTransaction(async session => {
             // This must be the first operation in every attempt. A write conflict causes
             // the driver to retry the transaction with a fresh snapshot.
@@ -47,8 +52,10 @@ async function withTutorBookingTransaction(tutorId, operation) {
     }
 }
 
+// Run related reads and writes together. Throwing inside the callback rolls back its database writes.
 async function withBookingTransaction(operation) {
     try {
+        // Pass the database session through the callback so every participating query sees the transaction.
         return await mongoose.connection.transaction(operation, {
             readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' }
         });
@@ -57,7 +64,9 @@ async function withBookingTransaction(operation) {
     }
 }
 
+// Recognize database conflicts or unavailable transactions and give the caller a retryable service error.
 function translateTransactionError(error) {
+    // Translate transaction support and contention failures without hiding unrelated programming errors.
     if (error.code === 20 || error.code === 112 || error.code === 263 ||
         error.hasErrorLabel?.('TransientTransactionError') ||
         error.hasErrorLabel?.('UnknownTransactionCommitResult') ||
@@ -68,15 +77,18 @@ function translateTransactionError(error) {
     return error;
 }
 
+// Require two dates in chronological order before comparing schedules.
 function isValidInterval(startsAt, endsAt) {
     return startsAt instanceof Date && endsAt instanceof Date && endsAt > startsAt;
 }
 
+// Recover an older booking's duration only if the original listing slot still matches the saved start.
 function getOriginalSlot(request) {
     const slots = request.listing?.availableSlots;
     if (!Array.isArray(slots)) {
         return null;
     }
+    // Match both the slot identity and saved start before using the listing as a fallback.
     const slot = slots.find(candidate =>
         candidate?._id && String(candidate._id) === String(request.slotId)
     );
@@ -88,6 +100,7 @@ function getOriginalSlot(request) {
     return slot;
 }
 
+// Prefer the booking's saved end time. Older records may need the original listing slot.
 function getBookingInterval(request) {
     if (request.scheduledEndAt != null) {
         return isValidInterval(request.scheduledAt, request.scheduledEndAt)
@@ -97,6 +110,7 @@ function getBookingInterval(request) {
     return getOriginalSlot(request);
 }
 
+// Check whether this specific listing and slot are already reserved.
 function findExactSlotReservation({ listingId, slotId, excludeRequestId }, session) {
     return SessionRequest.exists({
         ...(excludeRequestId ? { _id: { $ne: excludeRequestId } } : {}),
@@ -106,6 +120,7 @@ function findExactSlotReservation({ listingId, slotId, excludeRequestId }, sessi
     }).session(session);
 }
 
+// Look beyond this listing because a tutor can teach several subjects but cannot attend overlapping sessions.
 async function assertTutorAvailability(tutorId, request, interval, session) {
     const exactReservation = await findExactSlotReservation({
         listingId: request.listing._id,
@@ -116,6 +131,7 @@ async function assertTutorAvailability(tutorId, request, interval, session) {
         throw new BookingError(409, 'This slot is already booked.');
     }
 
+    // Collect the tutor's other listings to catch conflicts that a slot ID check alone would miss.
     const listings = await TutoringListing.find({ tutor: tutorId }).select('_id').session(session);
     const bookings = await SessionRequest.find({
         _id: { $ne: request._id },
@@ -130,11 +146,13 @@ async function assertTutorAvailability(tutorId, request, interval, session) {
         options: { session }
     }).lean();
 
+    // Reject uncertain schedules rather than assume the tutor is free.
     for (const booking of bookings) {
         const booked = getBookingInterval(booking);
         if (!booked) {
             throw new BookingError(409, 'The schedule of an existing booking could not be verified.');
         }
+        // Strict comparisons allow adjacent lessons when one finishes exactly as the next begins.
         if (interval.startsAt < booked.endsAt && interval.endsAt > booked.startsAt) {
             throw new BookingError(409, 'This time conflicts with another booking.');
         }

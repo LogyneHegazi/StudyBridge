@@ -10,6 +10,7 @@ import './Profile.css';
 
 const API = 'http://localhost:3000/api/profiles/me';
 
+// Adapt the saved profile to editable text, including the list of teaching subjects.
 function profileFields(profile) {
     return {
         name: profile.name ?? '',
@@ -21,7 +22,9 @@ function profileFields(profile) {
     };
 }
 
+// Keep the saved profile separate from the draft so typing does not immediately change account data.
 export default function Profile() {
+    // Keep saved details and the editable fields separate until the API accepts an update.
     const [profile, setProfile] = useState(null);
     const [fields, setFields] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -30,14 +33,17 @@ export default function Profile() {
     const [success, setSuccess] = useState('');
     const saving = useRef(false);
 
+    // Use the server's profile to initialize both the displayed details and the input values.
     function fillForm(data) {
         setProfile(data);
         setFields(profileFields(data));
     }
 
+    // Load the private profile once and cancel the request if the page closes.
     useEffect(() => {
         const controller = new AbortController();
         fetch(API, { headers: authHeader(), signal: controller.signal })
+            // Parse the saved profile before filling the form and reporting any server validation error.
             .then(async response => {
                 if (controller.signal.aborted || handleExpiredLogin(response)) return;
                 const data = await response.json();
@@ -53,11 +59,13 @@ export default function Profile() {
         return () => controller.abort();
     }, []);
 
+    // Copy the changed input into the draft while keeping the other fields.
     function changeField(event) {
         const { name, value } = event.target;
         setFields(previous => ({ ...previous, [name]: value }));
     }
 
+    // Send the edited profile to the API and use its response to refresh the form.
     async function handleSubmit(event) {
         event.preventDefault();
         if (saving.current) return;
@@ -67,6 +75,7 @@ export default function Profile() {
         setSuccess('');
 
         try {
+            // Send editable details to the current-user endpoint. The token determines who is updated.
             const response = await fetch(API, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json', ...authHeader() },
@@ -90,6 +99,7 @@ export default function Profile() {
             <PageHeader title="My Profile" description="Manage the account and academic details you share on Study Bridge." />
             {loading && <PageState kind="loading" title="Loading your profile…" />}
             {!loading && !profile && <PageState kind="error" title="Profile unavailable" description={error} />}
+            {/* Wait for both the saved account and its editable copy before rendering the form. */}
             {profile && fields && (
                 <div className="profile-layout">
                     <aside className="ui-card profile-identity" aria-label="Profile overview">

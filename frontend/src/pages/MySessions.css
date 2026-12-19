@@ -1,3 +1,4 @@
+/* Give calendar controls and the reschedule form their own space within the student view. */
 .booking-calendar {
     display: flex;
     justify-content: space-between;
@@ -16,6 +17,7 @@
 .booking-calendar-status h2 { font-size: 1.125rem; margin-block-end: var(--space-1); }
 .booking-calendar-status svg { color: var(--color-primary); }
 .booking-calendar-status p { color: var(--color-muted); }
+/* Place per-session sync controls alongside the booking they affect. */
 .booking-calendar-session {
     display: grid;
     gap: var(--space-2);

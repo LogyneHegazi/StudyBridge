@@ -2,6 +2,7 @@ import { authHeader, handleExpiredLogin } from './auth';
 
 const bookingUrl = 'http://localhost:3000/api/session-requests';
 
+// Read an uncached booking list and verify its shape before using it to resolve an uncertain change.
 export async function requestMySessions() {
   const response = await fetch(`${bookingUrl}/my-sessions`, { headers: authHeader(), cache: 'no-store' });
   if (handleExpiredLogin(response)) throw new Error('Your session has expired. Please log in again.');
@@ -11,6 +12,7 @@ export async function requestMySessions() {
   return data;
 }
 
+// Distinguish a definite rejection from a lost response so the page knows when to reload before retrying.
 export async function sendBookingMutation(path, method, body) {
   let response;
   let data;
@@ -27,6 +29,7 @@ export async function sendBookingMutation(path, method, body) {
   } catch {
     return { uncertain: true };
   }
+  // A timeout or incomplete success body cannot tell us whether the write committed.
   if ([502, 503, 504].includes(response.status) || (response.ok && !data?.sessionRequest)) {
     return { uncertain: true };
   }

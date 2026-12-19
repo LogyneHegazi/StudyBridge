@@ -1,5 +1,6 @@
 import FormField from '../ui/FormField';
 
+// Use the parent form's values and change handler for both new and existing listings.
 export default function ListingFields({ values, onChange }) {
     return (
         <fieldset className="listing-fields">

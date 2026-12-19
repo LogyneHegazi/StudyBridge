@@ -1,5 +1,6 @@
 import Icon from '../ui/Icon';
 
+// Translate the stored teaching mode into a label students can read.
 export function ListingMode({ mode }) {
     if (!mode) return null;
 
@@ -18,6 +19,7 @@ export function ListingMode({ mode }) {
     );
 }
 
+// Derive a small identity marker from the supplied name, including when no name is available.
 export function TutorAvatar({ name }) {
     const initials = name?.trim().split(/\s+/).filter(Boolean).slice(0, 2)
         .map(word => Array.from(word)[0]).join('').toLocaleUpperCase();

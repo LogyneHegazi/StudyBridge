@@ -19,13 +19,16 @@ const calendarCallbackFeedback = 'Google Calendar connected and upcoming accepte
 const CALENDAR_API = 'http://localhost:3000/api/calendar';
 const slotDateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
+// Show the start and end together so students can compare replacement times.
 function formatBookingSlot(start, end) {
+  // Format both endpoints of the proposed time range using the reader's locale.
   return [start, end].map(value => {
     const date = value ? new Date(value) : null;
     return date && Number.isFinite(date.getTime()) ? slotDateTime.format(date) : 'Unavailable';
   }).join(' – ');
 }
 
+// Ask whether Google is available and connected before showing calendar actions.
 async function fetchCalendarStatus() {
   const response = await fetch(`${CALENDAR_API}/status`, {
     headers: authHeader(),
@@ -41,16 +44,21 @@ async function fetchCalendarStatus() {
 }
 
 // Hours from now until a date (used for the refund rule when cancelling)
+// Convert the remaining time to hours for the student cancellation policy.
 function hoursUntil(value) {
   return (new Date(value).getTime() - Date.now()) / 3600000;
 }
 
+// Combine booking data with optional calendar and payment information for the signed-in student.
 function MySessions() {
   const { unreadByRequest } = useActivity();
+  // Read the query string because Stripe and Google return the browser here with a result code.
   const [searchParams, setSearchParams] = useSearchParams();
+  // Use the booking list for cards and separate lookups for occupied slots and tutor-wide conflicts.
   const [sessions, setSessions] = useState([]);
   const [bookedSlotsByListing, setBookedSlotsByListing] = useState({});
   const [tutorBusyIntervals, setTutorBusyIntervals] = useState({});
+  // Start disconnected until the server confirms that calendar access is available.
   const [calendarStatus, setCalendarStatus] = useState({
     configured: false,
     connected: false,
@@ -58,12 +66,14 @@ function MySessions() {
   });
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
+  // Read the calendar return code once to explain a denied or failed connection.
   const [error, setError] = useState(() => {
     const param = searchParams.get('calendar');
     if (param === 'denied') return 'Google Calendar authorization was cancelled.';
     if (param === 'error') return 'Could not complete Google Calendar authorization.';
     return '';
   });
+  // Turn an external redirect into page feedback without treating a checkout URL as proof of payment.
   const [feedback, setFeedback] = useState(() =>
     searchParams.get('calendar') === 'connected'
       ? calendarCallbackFeedback
@@ -72,15 +82,18 @@ function MySessions() {
         : ''
   );
 
+  // Associate the replacement time with one card and block further actions while a change is unresolved.
   const [reschedulingId, setReschedulingId] = useState(null);
   const [selectedSlotId, setSelectedSlotId] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [syncingSessionId, setSyncingSessionId] = useState(null);
+  // Look up payment status by booking ID and track the checkout button that is waiting.
   const [paymentsBySession, setPaymentsBySession] = useState({});
   const [paymentsEnabled, setPaymentsEnabled] = useState(false);
   const [payingId, setPayingId] = useState(null);
 
+  // Index payments by booking ID so each card can retrieve its own status.
   const refreshPayments = async () => {
     try {
       const { payments } = await getMyPayments();
@@ -91,13 +104,16 @@ function MySessions() {
   };
 
   // Load payment information, and confirm the payment when Stripe sends the student back here
+  // Check Stripe's return parameters separately so payment errors do not prevent the booking list from loading.
   useEffect(() => {
     const result = searchParams.get('payment');
     const checkoutSessionId = searchParams.get('checkout_session_id');
+    // Remove the processed status from browser history so refreshing the page does not replay it.
     if (result) {
       setSearchParams({}, { replace: true });
     }
 
+    // Check payment availability and verify any checkout return before refreshing the cards.
     const loadPayments = async () => {
       try {
         const config = await getPaymentConfig();
@@ -108,6 +124,7 @@ function MySessions() {
 
       if (result === 'success' && checkoutSessionId) {
         try {
+          // Ask the backend to verify the checkout ID before showing a payment outcome.
           const data = await confirmPayment(checkoutSessionId);
           if (data.paid) setFeedback('Payment received. Your session is paid.');
           else if (data.refunded) setError('This session was cancelled before the payment arrived, so the payment was refunded.');
@@ -123,6 +140,7 @@ function MySessions() {
     loadPayments();
   }, [searchParams, setSearchParams]);
 
+  // Request a Stripe URL for the selected booking and send the browser to checkout.
   const handlePay = async (session) => {
     if (payingId) return;
     try {
@@ -139,6 +157,7 @@ function MySessions() {
     }
   };
 
+  // Replace the page's booking and availability data with a fresh server response.
   const refreshSessions = async ({ preserveError = false } = {}) => {
     try {
       const data = await requestMySessions();
@@ -158,11 +177,14 @@ function MySessions() {
     }
   };
 
+  // Load again after a calendar redirect and ignore a response that arrives after this effect ends.
   useEffect(() => {
     let cancelled = false;
 
+    // Fetch sessions and calendar information together so the page can show the appropriate controls.
     const loadInitialData = async () => {
       try {
+        // Calendar access is optional. Supply a disconnected state if only that request fails.
         const [data, calStatus] = await Promise.all([
           requestMySessions(),
           fetchCalendarStatus().catch(() => ({
@@ -171,6 +193,7 @@ function MySessions() {
             email: ''
           }))
         ]);
+        // Update the cards and availability maps together only while this effect is still active.
         if (!cancelled) {
           setSessions(data.sessions || []);
           setBookedSlotsByListing(data.bookedSlotsByListing || {});
@@ -199,6 +222,7 @@ function MySessions() {
     };
   }, [searchParams, setSearchParams]);
 
+  // Open the time picker for one booking and clear any previous selection.
   const handleOpenReschedule = (session) => {
     setFeedback('');
     setError('');
@@ -206,6 +230,7 @@ function MySessions() {
     setSelectedSlotId('');
   };
 
+  // Send the replacement slot with the booking revision the student actually saw.
   const handleConfirmReschedule = async (session) => {
     if (actionLoading || needsRefresh) return;
     if (!selectedSlotId) {
@@ -218,6 +243,7 @@ function MySessions() {
       setError('');
       setFeedback('');
 
+      // Send the chosen slot together with the old values so the server can spot a stale form.
       const result = await sendBookingMutation(`/${session._id}/reschedule`, 'PATCH', {
         slotId: selectedSlotId,
         expectedSlotId: session.slotId,
@@ -227,6 +253,7 @@ function MySessions() {
 
       setReschedulingId(null);
       setSelectedSlotId('');
+      // An interrupted reply can hide a successful reschedule. Read the stored version before trying again.
       if (result.uncertain) {
         await reconcileUncertainBooking();
       } else {
@@ -235,12 +262,14 @@ function MySessions() {
       }
     } catch (err) {
       setError(err.message);
+      // Refresh the slots after a rejected change but preserve the reason the API gave the student.
       await refreshSessions({ preserveError: true });
     } finally {
       setActionLoading(false);
     }
   };
 
+  // Confirm cancellation before asking the server to close the booking and evaluate any refund.
   const handleCancelSession = async (session) => {
     if (actionLoading || needsRefresh) return;
     const paid = paymentsBySession[session._id]?.status === 'Paid';
@@ -249,6 +278,7 @@ function MySessions() {
       : hoursLeft >= REFUND_WINDOW_HOURS
         ? '\n\nYou paid for this session. Cancelling now gives you a full refund.'
         : `\n\nYou paid for this session. It starts in less than ${REFUND_WINDOW_HOURS} hours, so the payment will NOT be refunded.`;
+    // The student can still back out here before any cancellation request is sent.
     if (!window.confirm(`Are you sure you want to cancel this tutoring session?${refundText}`)) {
       return;
     }
@@ -258,6 +288,7 @@ function MySessions() {
       setError('');
       setFeedback('');
 
+      // Identify the original booking revision even though cancellation needs no new slot.
       const result = await sendBookingMutation(`/${session._id}/cancel`, 'PATCH', {
         expectedSlotId: session.slotId,
         expectedStatus: session.status,
@@ -269,6 +300,7 @@ function MySessions() {
         setSelectedSlotId('');
       }
 
+      // A confirmed cancellation can change both the schedule and payment information.
       if (result.uncertain) {
         await reconcileUncertainBooking();
       } else {
@@ -284,11 +316,13 @@ function MySessions() {
     }
   };
 
+  // Request a signed consent link from the backend before redirecting to Google.
   const handleConnectGoogleCalendar = async () => {
     try {
       setActionLoading(true);
       setError('');
       setFeedback('');
+      // Get the Google consent address from the server so OAuth credentials stay off the page.
       const response = await fetch(`${CALENDAR_API}/google/auth-url`, {
         headers: authHeader()
       });
@@ -306,11 +340,13 @@ function MySessions() {
     }
   };
 
+  // Ask the backend to remove saved calendar access and update the connection controls.
   const handleDisconnectGoogleCalendar = async () => {
     try {
       setActionLoading(true);
       setError('');
       setFeedback('');
+      // Remove the saved connection on the server before changing the local controls.
       const response = await fetch(`${CALENDAR_API}/google/disconnect`, {
         method: 'DELETE',
         headers: authHeader()
@@ -331,12 +367,14 @@ function MySessions() {
     }
   };
 
+  // Ask the server to retry Google synchronization for one booking.
   const handleSyncSession = async (sessionId) => {
     try {
       setActionLoading(true);
       setSyncingSessionId(sessionId);
       setError('');
       setFeedback('');
+      // Ask the server to synchronize this booking and then reload its saved calendar result.
       const response = await fetch(`${CALENDAR_API}/sync/${sessionId}`, {
         method: 'POST',
         headers: authHeader()
@@ -358,6 +396,7 @@ function MySessions() {
     }
   };
 
+  // The write succeeded. Refresh the cards separately so a read failure does not imply the write failed.
   async function refreshConfirmedBooking() {
     setNeedsRefresh(true);
     const refreshed = await refreshSessions();
@@ -366,6 +405,7 @@ function MySessions() {
       : 'The booking update succeeded, but My Sessions could not be refreshed. Refresh My Sessions before making another booking change.');
   }
 
+  // Read the latest booking state before allowing a repeat of an action that may have succeeded.
   async function reconcileUncertainBooking() {
     setNeedsRefresh(true);
     const refreshed = await refreshSessions();
@@ -374,6 +414,7 @@ function MySessions() {
       : 'The booking update could not be confirmed. Refresh My Sessions successfully before trying another booking action.');
   }
 
+  // Choose the recovery message according to whether the earlier change was confirmed.
   async function retrySessionRefresh() {
     setActionLoading(true);
     try {
@@ -389,6 +430,7 @@ function MySessions() {
   const counts = [
     { label: 'Upcoming', count: sessions.filter(session =>
       ['Pending', 'Accepted'].includes(session.status) && new Date(session.scheduledAt).getTime() > nowMs).length },
+    // Count each status separately so the summary reflects the current collection of sessions.
     ...['Pending', 'Accepted', 'Completed'].map(status => ({
       label: status,
       status,
@@ -410,6 +452,7 @@ function MySessions() {
               <Icon name="calendar" />
               <div>
                 <h2 id="calendar-heading">Google Calendar</h2>
+                {/* Distinguish a missing integration from an available calendar the user has yet to connect. */}
                 {!calendarStatus.configured ? (
                   <p>Calendar integration is not configured.</p>
                 ) : calendarStatus.connected ? (
@@ -435,6 +478,7 @@ function MySessions() {
                 </Alert>
               )}
               {error && !localValidation && <Alert tone="error">{error}</Alert>}
+              {/* Offer a fresh read if the page cannot safely tell which booking version is current. */}
               {needsRefresh && (
                 <div>
                   <button type="button" className="ui-button ui-button--outline" disabled={actionLoading}
@@ -450,6 +494,7 @@ function MySessions() {
             <PageState title="You haven’t requested any tutoring sessions yet" />
           )}
           <div className="booking-grid">
+            {/* Derive the available actions separately for each booking using its status, time and listing. */}
             {sessions.map((session) => {
               const tutorId = session.listing?.tutor?._id;
               const isEligibleStatus =
@@ -466,12 +511,14 @@ function MySessions() {
               );
               const busyIntervals = (tutorId && tutorBusyIntervals[String(tutorId)]) || [];
 
+              // Exclude occupied slots and overlapping lessons even when the tutor teaches through another listing.
               const otherSlots = availableSlots.filter((slot) => {
                 if (String(slot._id) === String(session.slotId)) return false;
                 const slotStartMs = new Date(slot.startsAt).getTime();
                 const slotEndMs = new Date(slot.endsAt).getTime();
                 if (slotStartMs <= nowMs) return false;
                 if (bookedSlotIds.has(String(slot._id))) return false;
+                // Ignore the current request and test the replacement against other bookings for this tutor.
                 const overlapsTutorBooking = busyIntervals.some(
                   (interval) =>
                     String(interval.requestId) !== String(session._id) &&
@@ -490,6 +537,7 @@ function MySessions() {
                     paymentsEnabled={paymentsEnabled} isUpcoming={isUpcoming}
                     busy={payingId === session._id} onPay={() => handlePay(session)} />
 
+                  {/* Show calendar details only when they belong to a connected account. */}
                   {calendarStatus.connected && (session.calendarSync?.studentEventId || session.calendarSync?.lastError ||
                       session.status === 'Accepted') && (
                     <div className="booking-calendar-session">
@@ -517,6 +565,7 @@ function MySessions() {
                     <p className="booking-note">This session time has already passed and can no longer be modified.</p>
                   )}
 
+                  {/* Open the replacement picker only for the selected booking on an active listing. */}
                   {canModify && reschedulingId === session._id && isListingActive ? (
                     <div className="booking-reschedule">
                       <h3>Reschedule session</h3>
@@ -551,6 +600,7 @@ function MySessions() {
                   ) : null}
 
                   <div className="ui-actions">
+                    {/* Keep the usual controls out of the way while this booking is being rescheduled. */}
                     {canModify && !(reschedulingId === session._id && isListingActive) && (
                       <>
                         <button type="button" className="ui-button" disabled={actionLoading || needsRefresh || !isListingActive}
@@ -571,6 +621,7 @@ function MySessions() {
                         <span className="chat-unread-dot" aria-label={`${unreadByRequest[session._id]} unread`}>{unreadByRequest[session._id]}</span>
                       )}
                     </Link>
+                    {/* A completed session with a known tutor can link to the review form. */}
                     {session.status === 'Completed' && tutorId && (
                       <Link className="ui-button ui-button--outline" to={`/review/${session._id}/${tutorId}`}
                         state={{ participantName: session.listing?.tutor?.name, listingTitle: session.listing?.title }}>
